@@ -1,0 +1,171 @@
+'use strict';
+
+// 画面に依存しない計算
+
+const OLD_STORAGE_KEY = 'tasks.v1'; // ブラウザ内に保存していた頃のキー
+const WEEKDAYS = '日月火水木金土';
+
+function localDate(date = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function toDate(day) {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+
+function addDays(day, n) {
+  const date = toDate(day);
+  date.setDate(date.getDate() + n);
+  return localDate(date);
+}
+
+function createTask(title, { due = '', important = false, now = Date.now(), id } = {}) {
+  const name = title.trim();
+  if (!name) return null;
+  return {
+    id: id ?? `${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+    title: name,
+    done: false,
+    important,
+    due,
+    createdAt: now,
+    doneAt: null,
+    order: -now, // 小さいほど上。新しいタスクは一番上
+  };
+}
+
+function toggleDone(tasks, id, now = Date.now()) {
+  return tasks.map((t) => (t.id === id ? { ...t, done: !t.done, doneAt: t.done ? null : now } : t));
+}
+
+function updateTask(tasks, id, { title, due, important }) {
+  return tasks.map((t) =>
+    t.id === id ? { ...t, title: title.trim() || t.title, due, important } : t
+  );
+}
+
+function removeTask(tasks, id) {
+  return tasks.filter((t) => t.id !== id);
+}
+
+function restoreTask(tasks, task) {
+  return tasks.some((t) => t.id === task.id) ? tasks : [...tasks, task];
+}
+
+// ids を指定の順にする。使う order の値はそのまま入れ替えるので、他のタスクには影響しない
+function reorder(tasks, ids) {
+  const values = tasks.filter((t) => ids.includes(t.id)).map((t) => t.order).sort((a, b) => a - b);
+  const next = new Map(ids.map((id, i) => [id, values[i]]));
+  return tasks.map((t) => (next.has(t.id) ? { ...t, order: next.get(t.id) } : t));
+}
+
+const byOrder = (a, b) => a.order - b.order;
+const byDoneAt = (a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0);
+const doneDay = (t) => (t.done && t.doneAt ? localDate(new Date(t.doneAt)) : '');
+
+function todayTasks(tasks, today) {
+  return {
+    open: tasks.filter((t) => !t.done && (!t.due || t.due <= today)).sort(byOrder),
+    done: tasks.filter((t) => doneDay(t) === today).sort(byDoneAt),
+  };
+}
+
+function futureGroups(tasks, today) {
+  const open = tasks.filter((t) => !t.done && t.due > today);
+  const dates = [...new Set(open.map((t) => t.due))].sort();
+  return dates.map((date) => ({ date, tasks: open.filter((t) => t.due === date).sort(byOrder) }));
+}
+
+function completedTasks(tasks) {
+  return tasks.filter((t) => t.done).sort(byDoneAt);
+}
+
+function stats(tasks, today, days) {
+  const counts = new Map();
+  for (const t of tasks) {
+    const day = doneDay(t);
+    if (day) counts.set(day, (counts.get(day) ?? 0) + 1);
+  }
+  const series = Array.from({ length: days }, (_, i) => {
+    const date = addDays(today, i - days + 1);
+    return { date, count: counts.get(date) ?? 0 };
+  });
+  let streak = 0;
+  for (let day = counts.has(today) ? today : addDays(today, -1); counts.has(day); day = addDays(day, -1)) {
+    streak += 1;
+  }
+  return {
+    series,
+    today: counts.get(today) ?? 0,
+    period: series.reduce((sum, d) => sum + d.count, 0),
+    total: tasks.filter((t) => t.done).length,
+    streak,
+  };
+}
+
+// month は 0 始まり
+function monthGrid(year, month) {
+  const lead = new Date(year, month, 1).getDay();
+  const length = new Date(year, month + 1, 0).getDate();
+  const cells = Array.from({ length: Math.ceil((lead + length) / 7) * 7 }, (_, i) => {
+    const day = i - lead + 1;
+    return day >= 1 && day <= length ? localDate(new Date(year, month, day)) : '';
+  });
+  return Array.from({ length: cells.length / 7 }, (_, i) => cells.slice(i * 7, i * 7 + 7));
+}
+
+function shortDate(day, today) {
+  const date = toDate(day);
+  const year = day.slice(0, 4) === today.slice(0, 4) ? '' : `${date.getFullYear()}年`;
+  return `${year}${date.getMonth() + 1}月${date.getDate()}日`;
+}
+
+function dayLabel(day, today) {
+  const prefix = day === today ? '今日 ' : day === addDays(today, 1) ? '明日 ' : '';
+  return `${prefix}${shortDate(day, today)}（${WEEKDAYS[toDate(day).getDay()]}）`;
+}
+
+function dueLabel(due, today) {
+  if (!due) return { text: '', urgent: false };
+  if (due === today) return { text: '今日', urgent: true };
+  const text = shortDate(due, today);
+  return due < today ? { text: `期限切れ ${text}`, urgent: true } : { text, urgent: false };
+}
+
+function isTask(value) {
+  return Boolean(value) && typeof value.id === 'string' && typeof value.title === 'string';
+}
+
+function normalize(t) {
+  const createdAt = Number(t.createdAt) || 0;
+  return {
+    id: t.id,
+    title: t.title,
+    done: t.done === true,
+    important: t.important === true,
+    due: /^\d{4}-\d{2}-\d{2}$/.test(t.due) ? t.due : '',
+    createdAt,
+    doneAt: t.done === true && Number.isFinite(t.doneAt) ? t.doneAt : null,
+    order: Number.isFinite(t.order) ? t.order : -createdAt,
+  };
+}
+
+// 保存されていた文字列を読む。壊れた項目は除く（壊れたファイルの控えはサーバーが残す）
+function parseTasks(raw) {
+  try {
+    const data = JSON.parse(raw);
+    return Array.isArray(data) ? data.filter(isTask).map(normalize) : [];
+  } catch {
+    return [];
+  }
+}
+
+if (typeof module !== 'undefined') {
+  module.exports = {
+    localDate, addDays, createTask, toggleDone, updateTask, removeTask, restoreTask, reorder,
+    todayTasks, futureGroups, completedTasks, stats, monthGrid, dayLabel, dueLabel,
+    parseTasks,
+  };
+}

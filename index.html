@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>タスク</title>
+  <link rel="stylesheet" href="style.css">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="タスク">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+</head>
+<body>
+  <main>
+    <header>
+      <p id="date"></p>
+      <div class="heading">
+        <h1 id="heading"></h1>
+        <p id="remaining" aria-live="polite"></p>
+      </div>
+    </header>
+
+    <form id="add-form">
+      <fieldset disabled>
+      <input id="new-title" data-key="new-title" type="text" placeholder="新しいタスク" aria-label="新しいタスク" autocomplete="off">
+      <div class="options">
+        <button type="button" id="new-due" data-key="new-due" class="chip" aria-haspopup="dialog"></button>
+        <button type="button" id="new-important" class="chip" aria-pressed="false">★ 重要</button>
+        <button type="submit" class="primary">追加</button>
+      </div>
+      </fieldset>
+    </form>
+
+    <p id="notice" role="alert" hidden></p>
+    <div id="view"></div>
+  </main>
+
+  <div id="toast" role="status" hidden>
+    <span id="toast-text"></span>
+    <button type="button" id="undo" data-key="undo">元に戻す</button>
+  </div>
+
+  <nav class="tabs" aria-label="表示の切り替え">
+    <button type="button" data-tab="today">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/></svg>
+      今日
+    </button>
+    <button type="button" data-tab="future">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+      未来
+    </button>
+    <button type="button" data-tab="review">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-7M12 20V5M19 20v-11"/></svg>
+      振り返り
+    </button>
+  </nav>
+
+  <dialog id="calendar" aria-labelledby="month-label">
+    <div class="calendar-body">
+      <div class="month">
+        <button type="button" id="prev-month" aria-label="前の月">‹</button>
+        <h2 id="month-label" aria-live="polite"></h2>
+        <button type="button" id="next-month" aria-label="次の月">›</button>
+      </div>
+      <div class="week weekdays" aria-hidden="true"><span>日</span><span>月</span><span>火</span><span>水</span><span>木</span><span>金</span><span>土</span></div>
+      <div id="days"></div>
+      <div class="calendar-actions">
+        <button type="button" id="no-due" class="text">期限なし</button>
+        <button type="button" id="close-calendar" class="text">閉じる</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="logic.js"></script>
+  <script src="store.js"></script>
+  <script src="app.js"></script>
+  <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');</script>
+</body>
+</html>
