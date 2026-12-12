@@ -549,6 +549,8 @@ newStar.addEventListener('click', () => {
 for (const node of document.querySelectorAll('[data-quick]')) {
   node.addEventListener('click', () => {
     const date = quickDate(node.dataset.quick);
+    // タスク名があれば、その日ですぐ追加する。なければ日付を選ぶだけ
+    if ($('#new-title').value.trim()) return addTask(date);
     newDue = chosenDue() === date ? null : date; // もう一度押すと元に戻る
     render('new-title');
   });
@@ -571,16 +573,15 @@ $('#new-due').addEventListener('click', () => {
   });
 });
 
-$('#add-form').addEventListener('submit', (e) => {
-  e.preventDefault();
+function addTask(due) {
   const task = createTask($('#new-title').value, {
-    due: chosenDue(),
+    due,
     repeat: $('#new-repeat').value,
     important: newStar.getAttribute('aria-pressed') === 'true',
   });
   if (!task) return;
   commit([...tasks, task]);
-  e.target.reset();
+  $('#add-form').reset();
   newStar.setAttribute('aria-pressed', 'false');
   newDue = null;
   // いま見ているタブに出ないときは、どこに入ったかを知らせる
@@ -591,6 +592,11 @@ $('#add-form').addEventListener('submit', (e) => {
     showToast(goesTo === 'today' ? '「今日」に追加しました' : `「未来」の${dueLabel(task.due, today).text}に追加しました`);
   }
   render('new-title');
+}
+
+$('#add-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  addTask(chosenDue());
 });
 
 for (const node of document.querySelectorAll('[data-tab]')) {
