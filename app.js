@@ -17,7 +17,7 @@ let editing = null; // { id, title, due, important }
 let newDue = null; // null はタブごとの初期値
 let removed = null;
 let toastTimer;
-let stopDrag = null;
+const wide = window.matchMedia('(min-width: 900px)'); // PC向けの表示に切り替える幅
 
 const defaultDue = () => (tab === 'future' ? addDays(localDate(), 1) : '');
 const chosenDue = () => newDue ?? defaultDue();
@@ -246,65 +246,52 @@ $('#days').addEventListener('keydown', (e) => {
   $(`[data-day="${next}"]`).focus();
 });
 
-// ---- 並べ替え ----
+// ---- 並べ替えと日付の移動 ----
 
 const idsIn = (list) => [...list.children].map((node) => node.dataset.id);
+const zoneOf = (node) => node.closest('[data-drop]');
 
-function applyOrder(ids, focus) {
-  commit(reorder(tasks, ids));
-  render(focus);
+function applyMove(id, due, ids) {
+  commit(moveTask(tasks, id, due, ids));
+  render(`${id}:handle`);
 }
 
-function startDrag(event, row) {
-  if (event.button !== 0 || stopDrag) return;
-  event.preventDefault();
-  const list = row.parentElement;
-  const middle = (node) => {
-    const box = node.getBoundingClientRect();
-    return box.top + box.height / 2;
-  };
-  // つかんでいる行は動かさず、周りの行を入れ替える
-  const move = (e) => {
-    if (e.pointerId !== event.pointerId) return;
-    while (row.previousElementSibling && e.clientY < middle(row.previousElementSibling)) {
-      list.insertBefore(row.previousElementSibling, row.nextSibling);
+function beginDrag(event, row) {
+  const id = row.dataset.id;
+  const origin = zoneOf(row);
+  const originIds = idsIn(row.parentElement).join();
+  dragStart(event, row, ({ tab: target, zone, ids }) => {
+    if (target) {
+      const due = target === 'today' ? localDate() : addDays(localDate(), 1);
+      applyMove(id, due);
+      showToast(target === 'today' ? '「今日」に移動しました' : '明日に移動しました');
+    } else if (zone !== origin) {
+      applyMove(id, zone.dataset.due, ids);
+    } else if (ids.join() !== originIds) {
+      applyMove(id, null, ids);
     }
-    while (row.nextElementSibling && e.clientY > middle(row.nextElementSibling)) {
-      list.insertBefore(row.nextElementSibling, row);
-    }
-    if (e.clientY < 60) window.scrollBy(0, -12);
-    else if (e.clientY > window.innerHeight - 120) window.scrollBy(0, 12);
-  };
-  const end = (e) => {
-    if (e.pointerId !== event.pointerId) return;
-    const ids = idsIn(list);
-    stopDrag();
-    if (e.type === 'pointerup') applyOrder(ids, `${row.dataset.id}:handle`);
-    else render();
-  };
-  stopDrag = () => {
-    window.removeEventListener('pointermove', move);
-    window.removeEventListener('pointerup', end);
-    window.removeEventListener('pointercancel', end);
-    row.classList.remove('dragging');
-    stopDrag = null;
-  };
-  row.classList.add('dragging');
-  window.addEventListener('pointermove', move);
-  window.addEventListener('pointerup', end);
-  window.addEventListener('pointercancel', end);
+  });
 }
 
+// キーボード: 上下で順番、左右で前後の日付へ
 function moveByKey(event, row) {
-  const step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
-  if (!step) return;
+  const id = row.dataset.id;
+  const vertical = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+  const horizontal = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+  if (!vertical && !horizontal) return;
   event.preventDefault();
+  if (horizontal) {
+    const zones = [...document.querySelectorAll('[data-drop]')];
+    const target = zones[zones.indexOf(zoneOf(row)) + horizontal];
+    if (target) applyMove(id, target.dataset.due, [...idsIn(target.querySelector('ul')), id]);
+    return;
+  }
   const ids = idsIn(row.parentElement);
-  const from = ids.indexOf(row.dataset.id);
-  const to = from + step;
+  const from = ids.indexOf(id);
+  const to = from + vertical;
   if (to < 0 || to >= ids.length) return;
   [ids[from], ids[to]] = [ids[to], ids[from]];
-  applyOrder(ids, `${row.dataset.id}:handle`);
+  applyMove(id, null, ids);
 }
 
 // ---- 一覧 ----
@@ -320,15 +307,23 @@ function viewRow(task, { sortable = false, note = '', urgent = false }) {
   const row = el('li', { class: task.done ? 'task done' : 'task', 'data-id': task.id }, check, title);
   if (task.important) row.append(el('span', { class: 'star', role: 'img', 'aria-label': '重要' }, '★'));
   if (sortable) {
+    row.classList.add('sortable');
     const handle = el('button', {
       type: 'button',
       class: 'handle',
       'data-key': `${task.id}:handle`,
-      'aria-label': `${task.title} を並べ替え（ドラッグ、または上下キー）`,
+      'aria-label': `${task.title} を移動（ドラッグ、または矢印キー）`,
     }, '≡');
-    handle.addEventListener('pointerdown', (e) => startDrag(e, row));
+    handle.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      beginDrag(e, row);
+    });
     handle.addEventListener('keydown', (e) => moveByKey(e, row));
     row.append(handle);
+    // マウスは行のどこをつかんでもよい（指はスクロールできるように、つまみだけ）
+    row.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && !e.target.closest('.check, .handle')) beginDrag(e, row);
+    });
   }
   return row;
 }
@@ -373,27 +368,43 @@ function taskList(list, options) {
 
 const empty = (text) => el('p', { class: 'empty' }, text);
 
+// タスクを落とせる場所。空でも落とせるように、一覧は必ず作る
+function zone(due, heading, list, emptyText, options) {
+  const ul = taskList(list, options);
+  ul.setAttribute('data-empty', emptyText);
+  return el('section', { class: 'group', 'data-drop': '', 'data-due': due }, ...(heading ? [heading] : []), ul);
+}
+
+function dueNote(task) {
+  const { text, urgent } = dueLabel(task.due, localDate());
+  return { sortable: true, note: text, urgent };
+}
+
 function todayView() {
   const today = localDate();
   const { open, done } = todayTasks(tasks, today);
-  const nodes = [open.length
-    ? taskList(open, (t) => {
-      const { text, urgent } = dueLabel(t.due, today);
-      return { sortable: true, note: text, urgent };
-    })
-    : empty('今日のタスクはありません')];
+  const nodes = [zone(today, null, open, '今日のタスクはありません', dueNote)];
   if (done.length) nodes.push(el('h2', {}, '今日完了'), taskList(done, () => ({})));
   return nodes;
 }
 
+function dayHeading(date, label) {
+  const add = button('＋', 'add-on', `add:${date}`, () => {
+    newDue = date;
+    render('new-title');
+    window.scrollTo({ top: 0 });
+  }, { 'aria-label': `${label}のタスクを追加` });
+  return el('div', { class: 'day-heading' }, el('h2', {}, label), add);
+}
+
 function futureView() {
   const today = localDate();
-  const groups = futureGroups(tasks, today);
-  if (!groups.length) return [empty('これからの予定はありません')];
-  return groups.flatMap((group) => [
-    el('h2', {}, dayLabel(group.date, today)),
-    taskList(group.tasks, () => ({ sortable: true })),
-  ]);
+  const column = (date, label, list, options) => zone(date, dayHeading(date, label), list, '予定なし', options);
+  const columns = futureGroups(tasks, today, wide.matches ? 14 : 7)
+    .map((g) => column(g.date, dayLabel(g.date, today), g.tasks, () => ({ sortable: true })));
+  // PC は今日の列も並べて、今日と先の日の間を行き来できるようにする
+  if (wide.matches) columns.unshift(column(today, dayLabel(today, today), todayTasks(tasks, today).open, dueNote));
+  return [el('div', { class: wide.matches ? 'board' : 'days' }, ...columns)];
 }
 
 // ---- 振り返り ----
@@ -451,28 +462,29 @@ function reviewView() {
       render(`range:${days}`);
     }, { 'aria-pressed': range === days })));
   const completed = completedTasks(tasks);
-  return [
+  const summary = el('div', {},
     el('div', { class: 'tiles' },
       tile('今日', s.today, '件'),
       tile(`直近${range}日`, s.period, '件'),
       tile('連続', s.streak, '日'),
       tile('累計', s.total, '件')),
     ranges,
-    chart(s.series),
+    chart(s.series));
+  const history = el('div', {},
     el('h2', {}, '完了したタスク'),
     completed.length
       ? taskList(completed, (t) => ({
         note: t.doneAt ? `${dayLabel(localDate(new Date(t.doneAt)), today)} 完了` : '完了日不明',
       }))
       : empty('完了したタスクはまだありません'),
-    ...(store.auth ? [button('ログアウト', 'text logout', 'logout', logout)] : []),
-  ];
+    ...(store.auth ? [button('ログアウト', 'text logout', 'logout', logout)] : []));
+  return [el('div', { class: 'review' }, summary, history)];
 }
 
 // ---- 描画 ----
 
 function render(focus = document.activeElement?.dataset.key) {
-  stopDrag?.();
+  cancelDrag();
   const now = new Date();
   $('#date').textContent = now.toLocaleDateString('ja-JP', { month: 'long', day: 'numeric' })
     + ' ' + now.toLocaleDateString('ja-JP', { weekday: 'long' });
@@ -495,7 +507,11 @@ function render(focus = document.activeElement?.dataset.key) {
   $('#new-due').textContent = dueText(chosenDue());
   const views = { today: todayView, future: futureView, review: reviewView };
   // 読み込みが終わるまでは一覧を出さない（空と見間違えないように）
+  document.body.dataset.tab = tab;
+  document.body.classList.toggle('logged-out', loggedOut);
+  const scrolled = $('.board')?.scrollLeft; // 描き直しても横の位置は変えない
   $('#view').replaceChildren(...(ready ? views[tab]() : []));
+  if (scrolled) $('.board')?.scrollTo({ left: scrolled });
   if (focus) focusKey(focus);
 }
 
@@ -530,7 +546,8 @@ $('#add-form').addEventListener('submit', (e) => {
   // いま見ているタブに出ないときは、どこに入ったかを知らせる
   const today = localDate();
   const goesTo = task.due > today ? 'future' : 'today';
-  if (goesTo !== tab) {
+  const onBoard = wide.matches && tab === 'future'; // PC の未来には今日の列もある
+  if (goesTo !== tab && !onBoard) {
     showToast(goesTo === 'today' ? '「今日」に追加しました' : `「未来」の${dueLabel(task.due, today).text}に追加しました`);
   }
   render('new-title');
@@ -556,7 +573,7 @@ $('#undo').addEventListener('click', () => {
 
 // 別の画面での変更を取り込む。日付が変わったときの表示もここで更新する
 function resume() {
-  if (document.hidden || !ready) return;
+  if (document.hidden || !ready || isDragging()) return;
   if (shownDay !== localDate()) render();
   refresh();
 }
@@ -569,5 +586,6 @@ window.addEventListener('beforeunload', (e) => {
   if (store.unsaved) e.preventDefault();
 });
 
+wide.addEventListener('change', () => render());
 render();
 load();

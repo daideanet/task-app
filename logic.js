@@ -72,10 +72,18 @@ function todayTasks(tasks, today) {
   };
 }
 
-function futureGroups(tasks, today) {
+// days を指定すると、明日からその日数分は、タスクがない日も含める
+function futureGroups(tasks, today, days = 0) {
   const open = tasks.filter((t) => !t.done && t.due > today);
-  const dates = [...new Set(open.map((t) => t.due))].sort();
+  const fixed = Array.from({ length: days }, (_, i) => addDays(today, i + 1));
+  const dates = [...new Set([...fixed, ...open.map((t) => t.due)])].sort();
   return dates.map((date) => ({ date, tasks: open.filter((t) => t.due === date).sort(byOrder) }));
+}
+
+// 別の日へ移す（due が null なら日付は変えない）。ids があれば、移動先をその順に並べる
+function moveTask(tasks, id, due, ids) {
+  const moved = due === null ? tasks : tasks.map((t) => (t.id === id ? { ...t, due } : t));
+  return ids ? reorder(moved, ids) : moved;
 }
 
 function completedTasks(tasks) {
@@ -164,7 +172,7 @@ function parseTasks(raw) {
 
 if (typeof module !== 'undefined') {
   module.exports = {
-    localDate, addDays, createTask, toggleDone, updateTask, removeTask, restoreTask, reorder,
+    localDate, addDays, createTask, toggleDone, updateTask, removeTask, restoreTask, reorder, moveTask,
     todayTasks, futureGroups, completedTasks, stats, monthGrid, dayLabel, dueLabel,
     parseTasks,
   };
