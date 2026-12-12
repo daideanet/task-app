@@ -32,6 +32,12 @@
       </fieldset>
     </form>
 
+    <form id="login" hidden>
+      <input id="email" type="email" placeholder="メールアドレス" aria-label="メールアドレス" autocomplete="username" required>
+      <input id="password" type="password" placeholder="パスワード" aria-label="パスワード" autocomplete="current-password" required>
+      <button type="submit" class="primary">ログイン</button>
+    </form>
+
     <p id="notice" role="alert" hidden></p>
     <div id="view"></div>
   </main>
@@ -73,6 +79,7 @@
   </dialog>
 
   <script src="logic.js"></script>
+  <script src="config.js"></script>
   <script src="store.js"></script>
   <script src="app.js"></script>
   <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');</script>

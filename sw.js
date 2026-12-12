@@ -1,8 +1,8 @@
 'use strict';
 
 // 電波がないときも開けるようにする。つながるときは常に新しい版を使う
-const CACHE = 'task-app-v1';
-const FILES = ['./', 'style.css', 'logic.js', 'store.js', 'app.js', 'manifest.webmanifest', 'apple-touch-icon.png'];
+const CACHE = 'task-app-v2';
+const FILES = ['./', 'style.css', 'logic.js', 'config.js', 'store.js', 'app.js', 'manifest.webmanifest', 'apple-touch-icon.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)).then(() => self.skipWaiting()));

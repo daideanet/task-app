@@ -8,6 +8,7 @@ const store = createStore({ fetch: window.fetch.bind(window) });
 let tasks = [];
 let changes = 0; // 画面で変更した回数
 let ready = false;
+let loggedOut = false;
 let shownDay = '';
 let tab = 'today';
 let range = 7;
@@ -31,6 +32,8 @@ async function settle(saving) {
   const result = await saving;
   if (result === 'saved') notify('');
   if (result === 'error') notify(store.messages.save);
+  if (result === 'auth') showLogin();
+  if (result === 'merged') await refresh(true);
   if (result === 'conflict') {
     await refresh(true);
     notify('別の画面で変更されていたため、読み込み直しました。直前の操作は反映されていません。');
@@ -47,8 +50,10 @@ function commit(next) {
 async function refresh(force = false) {
   if (!force && store.unsaved) return settle(store.flush());
   const before = changes;
-  const { raw, version } = await store.read().catch(() => ({}));
-  if (version === undefined) return notify(store.messages.load);
+  const { raw, version, offline, error } = await store.read().catch((e) => ({ error: e }));
+  if (error) return error.auth ? showLogin() : notify(store.messages.load);
+  if (offline) notify(store.messages.save);
+  else if ($('#notice').textContent === store.messages.save) notify('');
   // 読んでいる間に操作があった、または中身が同じなら何もしない
   if (before !== changes || (!force && version === store.version)) return;
   store.adopt(version);
@@ -59,13 +64,16 @@ async function refresh(force = false) {
 
 // 初回の読み込み。ファイルがまだなければ、ブラウザに保存していたタスクを引き継ぐ
 async function load() {
+  if (store.auth && !store.auth.signedIn()) return showLogin();
   let result;
   try {
     result = await store.read();
-  } catch {
-    notify(store.messages.load);
+  } catch (error) {
+    if (error.auth) showLogin();
+    else notify(store.messages.load);
     return;
   }
+  notify(result.offline ? store.messages.save : '');
   store.adopt(result.version);
   ready = true;
   $('#add-form fieldset').disabled = false;
@@ -81,6 +89,43 @@ async function load() {
     if (old !== null) commit(parseTasks(old));
   }
   render();
+}
+
+// ---- ログイン（クラウド版だけ） ----
+
+function showLogin() {
+  loggedOut = true;
+  tab = 'today';
+  ready = false;
+  tasks = [];
+  editing = null;
+  hideToast();
+  $('#calendar').close();
+  notify('');
+  render();
+}
+
+$('#login').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const submit = e.target.querySelector('button');
+  submit.disabled = true;
+  try {
+    await store.auth.signIn($('#email').value.trim(), $('#password').value);
+    e.target.reset();
+    loggedOut = false;
+    await load();
+    render();
+  } catch (error) {
+    notify(error.auth ? 'メールアドレスかパスワードが違います。' : '接続できませんでした。通信状態を確認してください。');
+  }
+  submit.disabled = false;
+});
+
+async function logout() {
+  saveEdit();
+  await store.flush();
+  store.auth.signOut();
+  showLogin();
 }
 
 function el(tag, props = {}, ...children) {
@@ -420,6 +465,7 @@ function reviewView() {
         note: t.doneAt ? `${dayLabel(localDate(new Date(t.doneAt)), today)} 完了` : '完了日不明',
       }))
       : empty('完了したタスクはまだありません'),
+    ...(store.auth ? [button('ログアウト', 'text logout', 'logout', logout)] : []),
   ];
 }
 
@@ -443,7 +489,9 @@ function render(focus = document.activeElement?.dataset.key) {
     if (node.dataset.tab === tab) node.setAttribute('aria-current', 'page');
     else node.removeAttribute('aria-current');
   }
-  $('#add-form').hidden = tab === 'review';
+  $('#add-form').hidden = loggedOut || tab === 'review';
+  $('#login').hidden = !loggedOut;
+  $('.tabs').hidden = loggedOut;
   $('#new-due').textContent = dueText(chosenDue());
   const views = { today: todayView, future: futureView, review: reviewView };
   // 読み込みが終わるまでは一覧を出さない（空と見間違えないように）
@@ -514,6 +562,8 @@ function resume() {
 }
 document.addEventListener('visibilitychange', resume);
 window.addEventListener('focus', resume);
+window.addEventListener('online', resume);
+if (store.auth) setInterval(resume, 30000); // 開いたままでも、他の端末の変更が出るように
 
 window.addEventListener('beforeunload', (e) => {
   if (store.unsaved) e.preventDefault();

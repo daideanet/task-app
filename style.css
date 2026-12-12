@@ -30,14 +30,17 @@ button, input { font: inherit; color: inherit; }
 button { border: 0; background: none; cursor: pointer; min-height: 44px; min-width: 44px; }
 :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 
-input[type="text"] {
+input[type="text"], input[type="email"], input[type="password"] {
   min-height: 44px;
   border: 0;
   background: var(--bg);
   border-radius: 10px;
   padding: 0 12px;
 }
-input[type="text"] { width: 100%; }
+input[type="text"], input[type="email"], input[type="password"] { width: 100%; }
+#login { display: grid; gap: 8px; background: var(--fill); border-radius: 14px; padding: 12px; }
+#login .primary { margin-left: 0; }
+.logout { display: block; margin: 32px auto 0; }
 input::placeholder { color: var(--sub); }
 
 fieldset { border: 0; min-width: 0; }
