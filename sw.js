@@ -1,7 +1,7 @@
 'use strict';
 
 // 電波がないときも開けるようにする。つながるときは常に新しい版を使う
-const CACHE = 'task-app-v3';
+const CACHE = 'task-app-v4';
 const FILES = ['./', 'style.css', 'logic.js', 'config.js', 'store.js', 'drag.js', 'app.js', 'manifest.webmanifest', 'apple-touch-icon.png'];
 
 self.addEventListener('install', (event) => {

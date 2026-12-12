@@ -21,7 +21,30 @@ function addDays(day, n) {
   return localDate(date);
 }
 
-function createTask(title, { due = '', important = false, now = Date.now(), id } = {}) {
+const REPEATS = { '': '繰り返しなし', daily: '毎日', weekly: '毎週', monthly: '毎月' };
+
+// 次の回の日付。今日より後になるまで進める。毎月は repeatDay の日（ない月は月末）
+function nextDue(due, repeat, repeatDay, today) {
+  const step = (day) => {
+    if (repeat === 'daily') return addDays(day, 1);
+    if (repeat === 'weekly') return addDays(day, 7);
+    const date = toDate(day);
+    const [year, month] = [date.getFullYear(), date.getMonth() + 1];
+    const last = new Date(year, month + 1, 0).getDate();
+    return localDate(new Date(year, month, Math.min(repeatDay || date.getDate(), last)));
+  };
+  let next = step(due);
+  while (next <= today) next = step(next);
+  return next;
+}
+
+// 繰り返しには期限が必要。ないときは今日からにする
+function schedule(due, repeat, now = Date.now()) {
+  const day = repeat && !due ? localDate(new Date(now)) : due;
+  return { due: day, repeat, repeatDay: repeat ? Number(day.slice(8)) : 0 };
+}
+
+function createTask(title, { due = '', important = false, repeat = '', now = Date.now(), id } = {}) {
   const name = title.trim();
   if (!name) return null;
   return {
@@ -29,21 +52,43 @@ function createTask(title, { due = '', important = false, now = Date.now(), id }
     title: name,
     done: false,
     important,
-    due,
+    ...schedule(due, repeat, now),
     createdAt: now,
     doneAt: null,
     order: -now, // 小さいほど上。新しいタスクは一番上
   };
 }
 
-function toggleDone(tasks, id, now = Date.now()) {
-  return tasks.map((t) => (t.id === id ? { ...t, done: !t.done, doneAt: t.done ? null : now } : t));
+// 次の回の id は日付から決める。2台で完了しても、付け直しても、1件にまとまる
+function following(task, today) {
+  const due = nextDue(task.due || today, task.repeat, task.repeatDay, today);
+  return { ...task, id: `${task.id.split('@')[0]}@${due}`, due, done: false, doneAt: null };
 }
 
-function updateTask(tasks, id, { title, due, important }) {
-  return tasks.map((t) =>
-    t.id === id ? { ...t, title: title.trim() || t.title, due, important } : t
-  );
+function toggleDone(tasks, id, now = Date.now()) {
+  const task = tasks.find((t) => t.id === id);
+  if (!task) return tasks;
+  const done = !task.done;
+  let list = tasks.map((t) => (t.id === id ? { ...t, done, doneAt: done ? now : null } : t));
+  if (!task.repeat) return list;
+  if (done) {
+    const next = following(task, localDate(new Date(now)));
+    if (!list.some((t) => t.id === next.id)) list = [...list, next];
+  } else if (task.doneAt) {
+    // 取り消したら、手を付けていない次の回も消す
+    const next = following(task, localDate(new Date(task.doneAt)));
+    list = list.filter((t) => !(t.id === next.id && !t.done && t.title === next.title && t.due === next.due));
+  }
+  return list;
+}
+
+function updateTask(tasks, id, { title, due, important, repeat = '' }) {
+  return tasks.map((t) => {
+    if (t.id !== id) return t;
+    // 日付も繰り返しも変えていなければ、毎月の「元の日」はそのままにする
+    const timing = due === t.due && repeat === t.repeat ? {} : schedule(due, repeat);
+    return { ...t, title: title.trim() || t.title, important, ...timing };
+  });
 }
 
 function removeTask(tasks, id) {
@@ -154,6 +199,8 @@ function normalize(t) {
     done: t.done === true,
     important: t.important === true,
     due: /^\d{4}-\d{2}-\d{2}$/.test(t.due) ? t.due : '',
+    repeat: Object.hasOwn(REPEATS, t.repeat) ? t.repeat : '',
+    repeatDay: Number.isInteger(t.repeatDay) ? t.repeatDay : 0,
     createdAt,
     doneAt: t.done === true && Number.isFinite(t.doneAt) ? t.doneAt : null,
     order: Number.isFinite(t.order) ? t.order : -createdAt,
@@ -172,7 +219,7 @@ function parseTasks(raw) {
 
 if (typeof module !== 'undefined') {
   module.exports = {
-    localDate, addDays, createTask, toggleDone, updateTask, removeTask, restoreTask, reorder, moveTask,
+    localDate, addDays, createTask, toggleDone, updateTask, removeTask, nextDue, REPEATS, restoreTask, reorder, moveTask, nextDue, REPEATS,
     todayTasks, futureGroups, completedTasks, stats, monthGrid, dayLabel, dueLabel,
     parseTasks,
   };

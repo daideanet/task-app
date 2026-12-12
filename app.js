@@ -23,6 +23,14 @@ const defaultDue = () => (tab === 'future' ? addDays(localDate(), 1) : '');
 const chosenDue = () => newDue ?? defaultDue();
 const dueText = (due) => `期限 ${due ? dayLabel(due, localDate()) : 'なし'}`;
 
+// 「来週」は次の月曜日
+function quickDate(kind) {
+  const today = localDate();
+  if (kind === 'today') return today;
+  if (kind === 'tomorrow') return addDays(today, 1);
+  return addDays(today, ((8 - new Date().getDay()) % 7) || 7);
+}
+
 function notify(text) {
   $('#notice').textContent = text;
   $('#notice').hidden = !text;
@@ -171,7 +179,7 @@ function saveEdit() {
 function openEdit(id) {
   saveEdit();
   const task = tasks.find((t) => t.id === id);
-  editing = { id, title: task.title, due: task.due, important: task.important };
+  editing = { id, title: task.title, due: task.due, important: task.important, repeat: task.repeat };
   render(`${id}:name`);
 }
 
@@ -298,12 +306,16 @@ function moveByKey(event, row) {
 
 function viewRow(task, { sortable = false, note = '', urgent = false }) {
   const check = button('', 'check', `${task.id}:check`, () => {
+    const before = tasks;
     commit(toggleDone(tasks, task.id));
+    const next = tasks.find((t) => !before.some((old) => old.id === t.id));
+    if (next) showToast(`次回は${dayLabel(next.due, localDate())}です`);
     render(`${task.id}:check`);
   }, { role: 'checkbox', 'aria-checked': task.done, 'aria-label': `${task.title} を完了にする` });
   const title = button('', 'title', `${task.id}:title`, () => openEdit(task.id));
   title.append(el('span', { class: 'name' }, task.title));
   if (note) title.append(el('span', { class: urgent ? 'due urgent' : 'due' }, note));
+  if (task.repeat) title.append(el('span', { class: 'due' }, `↻ ${REPEATS[task.repeat]}`));
   const row = el('li', { class: task.done ? 'task done' : 'task', 'data-id': task.id }, check, title);
   if (task.important) row.append(el('span', { class: 'star', role: 'img', 'aria-label': '重要' }, '★'));
   if (sortable) {
@@ -344,9 +356,14 @@ function editRow(task) {
     star.setAttribute('aria-pressed', editing.important);
   }, { 'aria-pressed': editing.important });
 
+  const repeat = el('select', { class: 'chip', 'data-key': `${task.id}:repeat`, 'aria-label': '繰り返し' },
+    ...Object.entries(REPEATS).map(([value, label]) => el('option', { value }, label)));
+  repeat.value = editing.repeat;
+  repeat.addEventListener('change', () => { editing.repeat = repeat.value; });
+
   const form = el('form', { class: 'edit' },
     name,
-    el('div', { class: 'options' }, due, star),
+    el('div', { class: 'options' }, due, repeat, star),
     el('div', { class: 'actions' },
       button('削除', 'text danger', `${task.id}:delete`, deleteEditing),
       button('キャンセル', 'text', `${task.id}:cancel`, () => closeEdit(false)),
@@ -505,6 +522,10 @@ function render(focus = document.activeElement?.dataset.key) {
   $('#login').hidden = !loggedOut;
   $('.tabs').hidden = loggedOut;
   $('#new-due').textContent = dueText(chosenDue());
+  for (const node of document.querySelectorAll('[data-quick]')) {
+    node.setAttribute('aria-pressed', chosenDue() === quickDate(node.dataset.quick));
+  }
+  $('#new-title').placeholder = wide.matches ? '新しいタスク（N キー）' : '新しいタスク';
   const views = { today: todayView, future: futureView, review: reviewView };
   // 読み込みが終わるまでは一覧を出さない（空と見間違えないように）
   document.body.dataset.tab = tab;
@@ -525,6 +546,24 @@ newStar.addEventListener('click', () => {
   newStar.setAttribute('aria-pressed', newStar.getAttribute('aria-pressed') !== 'true');
 });
 
+for (const node of document.querySelectorAll('[data-quick]')) {
+  node.addEventListener('click', () => {
+    const date = quickDate(node.dataset.quick);
+    newDue = chosenDue() === date ? null : date; // もう一度押すと元に戻る
+    render('new-title');
+  });
+}
+
+// N キーで入力欄へ（日本語入力中でも、キーの位置で判定する）
+document.addEventListener('keydown', (e) => {
+  if (e.code !== 'KeyN' || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+  if (loggedOut || !ready || $('#calendar').open || e.target.closest('input, select, textarea')) return;
+  e.preventDefault();
+  if (tab === 'review') tab = 'today';
+  window.scrollTo({ top: 0 });
+  render('new-title');
+});
+
 $('#new-due').addEventListener('click', () => {
   openCalendar(chosenDue(), (date) => {
     newDue = date;
@@ -536,6 +575,7 @@ $('#add-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const task = createTask($('#new-title').value, {
     due: chosenDue(),
+    repeat: $('#new-repeat').value,
     important: newStar.getAttribute('aria-pressed') === 'true',
   });
   if (!task) return;

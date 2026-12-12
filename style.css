@@ -48,6 +48,8 @@ fieldset { border: 0; min-width: 0; }
 .options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 .chip { background: var(--bg); color: var(--sub); border-radius: 22px; padding: 0 16px; }
 .chip[aria-pressed="true"] { color: var(--red-text); font-weight: 600; }
+select.chip { min-height: 44px; border: 0; font: inherit; appearance: none; -webkit-appearance: none; cursor: pointer; }
+.quick { min-width: 64px; }
 .primary { background: var(--red); color: #fff; font-weight: 600; border-radius: 22px; padding: 0 22px; margin-left: auto; }
 
 .segmented {

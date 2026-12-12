@@ -25,7 +25,16 @@
       <fieldset disabled>
       <input id="new-title" data-key="new-title" type="text" placeholder="新しいタスク" aria-label="新しいタスク" autocomplete="off">
       <div class="options">
+        <button type="button" class="chip quick" data-quick="today" data-key="quick:today">今日</button>
+        <button type="button" class="chip quick" data-quick="tomorrow" data-key="quick:tomorrow">明日</button>
+        <button type="button" class="chip quick" data-quick="week" data-key="quick:week">来週</button>
         <button type="button" id="new-due" data-key="new-due" class="chip" aria-haspopup="dialog"></button>
+        <select id="new-repeat" class="chip" aria-label="繰り返し">
+          <option value="">繰り返しなし</option>
+          <option value="daily">毎日</option>
+          <option value="weekly">毎週</option>
+          <option value="monthly">毎月</option>
+        </select>
         <button type="button" id="new-important" class="chip" aria-pressed="false">★ 重要</button>
         <button type="submit" class="primary">追加</button>
       </div>
