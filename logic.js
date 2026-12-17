@@ -82,6 +82,20 @@ function toggleDone(tasks, id, now = Date.now()) {
   return list;
 }
 
+// 昨日以前から残っているタスク（期限切れ、または期限なしで昨日までに作ったもの）
+function carriedOver(task, today) {
+  if (task.done) return false;
+  if (task.due) return task.due < today;
+  return localDate(new Date(task.createdAt)) < today;
+}
+
+// 昨日のうちに終えていたことにする。完了時刻は昨日の 23:59:59 にするので、振り返りでは昨日に数える
+function completeYesterday(tasks, id, today = localDate()) {
+  const task = tasks.find((t) => t.id === id);
+  if (!task || !carriedOver(task, today)) return tasks;
+  return toggleDone(tasks, id, toDate(today).getTime() - 1000);
+}
+
 function updateTask(tasks, id, { title, due, important, repeat = '' }) {
   return tasks.map((t) => {
     if (t.id !== id) return t;
@@ -219,7 +233,7 @@ function parseTasks(raw) {
 
 if (typeof module !== 'undefined') {
   module.exports = {
-    localDate, addDays, createTask, toggleDone, updateTask, removeTask, nextDue, REPEATS, restoreTask, reorder, moveTask, nextDue, REPEATS,
+    localDate, addDays, createTask, toggleDone, carriedOver, completeYesterday, updateTask, removeTask, nextDue, REPEATS, restoreTask, reorder, moveTask, nextDue, REPEATS,
     todayTasks, futureGroups, completedTasks, stats, monthGrid, dayLabel, dueLabel,
     parseTasks,
   };

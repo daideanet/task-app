@@ -15,7 +15,7 @@ let range = 7;
 let tableOpen = false;
 let editing = null; // { id, title, due, important }
 let newDue = null; // null はタブごとの初期値
-let removed = null;
+let undoAction = null; // 「元に戻す」で行うこと
 let toastTimer;
 const wide = window.matchMedia('(min-width: 900px)'); // PC向けの表示に切り替える幅
 
@@ -154,10 +154,11 @@ function focusKey(key) {
   (node ?? $(`[data-tab="${tab}"]`)).focus();
 }
 
-function showToast(text, task = null) {
-  removed = task;
+// undo を渡すと「元に戻す」を出す。undo は戻したあとに focus する場所を返す
+function showToast(text, undo = null) {
+  undoAction = undo;
   $('#toast-text').textContent = text;
-  $('#undo').hidden = !task;
+  $('#undo').hidden = !undo;
   $('#toast').hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(hideToast, 5000);
@@ -165,7 +166,7 @@ function showToast(text, task = null) {
 
 function hideToast() {
   $('#toast').hidden = true;
-  removed = null;
+  undoAction = null;
 }
 
 // ---- 編集 ----
@@ -194,7 +195,10 @@ function deleteEditing() {
   const task = tasks.find((t) => t.id === editing.id);
   commit(removeTask(tasks, task.id));
   editing = null;
-  showToast('削除しました', task);
+  showToast('削除しました', () => {
+    commit(restoreTask(tasks, task));
+    return `${task.id}:title`;
+  });
   render('undo');
 }
 
@@ -304,7 +308,20 @@ function moveByKey(event, row) {
 
 // ---- 一覧 ----
 
-function viewRow(task, { sortable = false, note = '', urgent = false }) {
+// 昨日チェックし忘れたタスクを、昨日の完了として記録する
+function markYesterday(task) {
+  const before = tasks;
+  commit(completeYesterday(tasks, task.id));
+  if (tasks === before) return;
+  showToast('昨日の完了にしました', () => {
+    // 完了を取り消す。繰り返しの次の回も、手を付けていなければ消える
+    if (tasks.find((t) => t.id === task.id)?.done) commit(toggleDone(tasks, task.id));
+    return `${task.id}:title`;
+  });
+  render('undo');
+}
+
+function viewRow(task, { sortable = false, note = '', urgent = false, yesterday = false }) {
   const check = button('', 'check', `${task.id}:check`, () => {
     const before = tasks;
     commit(toggleDone(tasks, task.id));
@@ -317,6 +334,11 @@ function viewRow(task, { sortable = false, note = '', urgent = false }) {
   if (note) title.append(el('span', { class: urgent ? 'due urgent' : 'due' }, note));
   if (task.repeat) title.append(el('span', { class: 'due' }, `↻ ${REPEATS[task.repeat]}`));
   const row = el('li', { class: task.done ? 'task done' : 'task', 'data-id': task.id }, check, title);
+  if (yesterday) {
+    row.append(button('昨日完了', 'chip yesterday', `${task.id}:yesterday`, () => markYesterday(task), {
+      'aria-label': `${task.title} を昨日完了にする`,
+    }));
+  }
   if (task.important) row.append(el('span', { class: 'star', role: 'img', 'aria-label': '重要' }, '★'));
   if (sortable) {
     row.classList.add('sortable');
@@ -334,7 +356,7 @@ function viewRow(task, { sortable = false, note = '', urgent = false }) {
     row.append(handle);
     // マウスは行のどこをつかんでもよい（指はスクロールできるように、つまみだけ）
     row.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'mouse' && !e.target.closest('.check, .handle')) beginDrag(e, row);
+      if (e.pointerType === 'mouse' && !e.target.closest('.check, .handle, .yesterday')) beginDrag(e, row);
     });
   }
   return row;
@@ -394,7 +416,7 @@ function zone(due, heading, list, emptyText, options) {
 
 function dueNote(task) {
   const { text, urgent } = dueLabel(task.due, localDate());
-  return { sortable: true, note: text, urgent };
+  return { sortable: true, note: text, urgent, yesterday: carriedOver(task, localDate()) };
 }
 
 function todayView() {
@@ -610,11 +632,10 @@ for (const node of document.querySelectorAll('[data-tab]')) {
 }
 
 $('#undo').addEventListener('click', () => {
-  const { id } = removed;
-  commit(restoreTask(tasks, removed));
+  const undo = undoAction;
   clearTimeout(toastTimer);
   hideToast();
-  render(`${id}:title`);
+  render(undo?.());
 });
 
 // 別の画面での変更を取り込む。日付が変わったときの表示もここで更新する

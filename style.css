@@ -89,6 +89,7 @@ ul { list-style: none; }
 .due.urgent { color: var(--red-text); }
 .done .name { color: var(--sub); text-decoration: line-through; }
 .star { color: var(--red); padding: 0 8px; }
+.yesterday { flex: none; min-height: 32px; padding: 0 12px; font-size: 13px; background: var(--fill); white-space: nowrap; }
 .done .star { opacity: 0.4; }
 
 .edit { width: 100%; }
@@ -244,6 +245,7 @@ th { color: var(--sub); }
   .board .check { width: 36px; }
   .board .handle { min-width: 28px; font-size: 18px; }
   .board .star { padding: 0 2px; }
+  .board .yesterday { min-height: 28px; padding: 0 8px; font-size: 12px; }
   .board .editing { padding: 0; }
   .board .edit { padding: 8px; border: 1px solid var(--line); }
   .board .edit .actions { flex-wrap: wrap; }
