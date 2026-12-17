@@ -19,7 +19,8 @@ let undoAction = null; // 「元に戻す」で行うこと
 let toastTimer;
 const wide = window.matchMedia('(min-width: 900px)'); // PC向けの表示に切り替える幅
 
-const defaultDue = () => (tab === 'future' ? addDays(localDate(), 1) : '');
+// 今日タブは今日、未来タブは明日、Inbox は期限なし
+const defaultDue = () => ({ today: localDate(), future: addDays(localDate(), 1) }[tab] ?? '');
 const chosenDue = () => newDue ?? defaultDue();
 const dueText = (due) => `期限 ${due ? dayLabel(due, localDate()) : 'なし'}`;
 
@@ -274,9 +275,9 @@ function beginDrag(event, row) {
   const originIds = idsIn(row.parentElement).join();
   dragStart(event, row, ({ tab: target, zone, ids }) => {
     if (target) {
-      const due = target === 'today' ? localDate() : addDays(localDate(), 1);
+      const due = { inbox: '', today: localDate(), future: addDays(localDate(), 1) }[target];
       applyMove(id, due);
-      showToast(target === 'today' ? '「今日」に移動しました' : '明日に移動しました');
+      showToast({ inbox: '「Inbox」に移動しました', today: '「今日」に移動しました', future: '明日に移動しました' }[target]);
     } else if (zone !== origin) {
       applyMove(id, zone.dataset.due, ids);
     } else if (ids.join() !== originIds) {
@@ -321,7 +322,17 @@ function markYesterday(task) {
   render('undo');
 }
 
-function viewRow(task, { sortable = false, note = '', urgent = false, yesterday = false }) {
+// Inbox のタスクに今日の期限を付けて「今日」へ移す
+function moveToToday(task) {
+  commit(moveTask(tasks, task.id, localDate()));
+  showToast('「今日」に移動しました', () => {
+    if (tasks.some((t) => t.id === task.id && !t.done)) commit(moveTask(tasks, task.id, ''));
+    return `${task.id}:title`;
+  });
+  render('undo');
+}
+
+function viewRow(task, { sortable = false, note = '', urgent = false, yesterday = false, toToday = false }) {
   const check = button('', 'check', `${task.id}:check`, () => {
     const before = tasks;
     commit(toggleDone(tasks, task.id));
@@ -337,6 +348,11 @@ function viewRow(task, { sortable = false, note = '', urgent = false, yesterday 
   if (yesterday) {
     row.append(button('昨日完了', 'chip yesterday', `${task.id}:yesterday`, () => markYesterday(task), {
       'aria-label': `${task.title} を昨日完了にする`,
+    }));
+  }
+  if (toToday) {
+    row.append(button('今日やる', 'chip to-today', `${task.id}:to-today`, () => moveToToday(task), {
+      'aria-label': `${task.title} を今日に移す`,
     }));
   }
   if (task.important) row.append(el('span', { class: 'star', role: 'img', 'aria-label': '重要' }, '★'));
@@ -356,7 +372,7 @@ function viewRow(task, { sortable = false, note = '', urgent = false, yesterday 
     row.append(handle);
     // マウスは行のどこをつかんでもよい（指はスクロールできるように、つまみだけ）
     row.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'mouse' && !e.target.closest('.check, .handle, .yesterday')) beginDrag(e, row);
+      if (e.pointerType === 'mouse' && !e.target.closest('.check, .handle, .yesterday, .to-today')) beginDrag(e, row);
     });
   }
   return row;
@@ -425,6 +441,11 @@ function todayView() {
   const nodes = [zone(today, null, open, '今日のタスクはありません', dueNote)];
   if (done.length) nodes.push(el('h2', {}, '今日完了'), taskList(done, () => ({})));
   return nodes;
+}
+
+function inboxView() {
+  const open = inboxTasks(tasks);
+  return [zone('', null, open, '期限が決まっていないタスクはありません', () => ({ sortable: true, toToday: true }))];
 }
 
 function dayHeading(date, label) {
@@ -529,8 +550,9 @@ function render(focus = document.activeElement?.dataset.key) {
     + ' ' + now.toLocaleDateString('ja-JP', { weekday: 'long' });
   const today = localDate(now);
   shownDay = today;
-  $('#heading').textContent = { today: '今日', future: '未来', review: '振り返り' }[tab];
+  $('#heading').textContent = { inbox: 'Inbox', today: '今日', future: '未来', review: '振り返り' }[tab];
   $('#remaining').textContent = {
+    inbox: () => `${inboxTasks(tasks).length}件`,
     today: () => `残り${todayTasks(tasks, today).open.length}件`,
     future: () => `${futureGroups(tasks, today).reduce((n, g) => n + g.tasks.length, 0)}件`,
     review: () => '',
@@ -548,7 +570,7 @@ function render(focus = document.activeElement?.dataset.key) {
     node.setAttribute('aria-pressed', chosenDue() === quickDate(node.dataset.quick));
   }
   $('#new-title').placeholder = wide.matches ? '新しいタスク（N キー）' : '新しいタスク';
-  const views = { today: todayView, future: futureView, review: reviewView };
+  const views = { inbox: inboxView, today: todayView, future: futureView, review: reviewView };
   // 読み込みが終わるまでは一覧を出さない（空と見間違えないように）
   document.body.dataset.tab = tab;
   document.body.classList.toggle('logged-out', loggedOut);
@@ -608,10 +630,14 @@ function addTask(due) {
   newDue = null;
   // いま見ているタブに出ないときは、どこに入ったかを知らせる
   const today = localDate();
-  const goesTo = task.due > today ? 'future' : 'today';
-  const onBoard = wide.matches && tab === 'future'; // PC の未来には今日の列もある
+  const goesTo = !task.due ? 'inbox' : task.due > today ? 'future' : 'today';
+  const onBoard = wide.matches && tab === 'future' && goesTo !== 'inbox'; // PC の未来には今日の列もある
   if (goesTo !== tab && !onBoard) {
-    showToast(goesTo === 'today' ? '「今日」に追加しました' : `「未来」の${dueLabel(task.due, today).text}に追加しました`);
+    showToast({
+      inbox: '「Inbox」に追加しました',
+      today: '「今日」に追加しました',
+      future: `「未来」の${dueLabel(task.due, today).text}に追加しました`,
+    }[goesTo]);
   }
   render('new-title');
 }

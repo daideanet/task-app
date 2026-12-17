@@ -1,7 +1,7 @@
 'use strict';
 
 // ドラッグ＆ドロップ。つかんだタスクは指やマウスに付いて動き、周りのタスクがよける。
-// 落とせる場所: [data-drop] の中の ul と、下（PCは左）の「今日」「未来」タブ
+// 落とせる場所: [data-drop] の中の ul と、下（PCは左）の「Inbox」「今日」「未来」タブ
 
 let activeDrag = null;
 
@@ -63,7 +63,7 @@ function dragStart(event, row, onDrop) {
 
   function place() {
     const hit = document.elementFromPoint(point.x, point.y);
-    const nextTab = hit?.closest('.tabs [data-tab="today"], .tabs [data-tab="future"]');
+    const nextTab = hit?.closest('.tabs [data-tab="inbox"], .tabs [data-tab="today"], .tabs [data-tab="future"]');
     const usable = nextTab && !nextTab.hasAttribute('aria-current') ? nextTab : null;
     if (usable !== tabTarget) {
       tabTarget?.classList.remove('drop-target');

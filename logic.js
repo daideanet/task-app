@@ -126,9 +126,14 @@ const doneDay = (t) => (t.done && t.doneAt ? localDate(new Date(t.doneAt)) : '')
 
 function todayTasks(tasks, today) {
   return {
-    open: tasks.filter((t) => !t.done && (!t.due || t.due <= today)).sort(byOrder),
+    open: tasks.filter((t) => !t.done && t.due && t.due <= today).sort(byOrder),
     done: tasks.filter((t) => doneDay(t) === today).sort(byDoneAt),
   };
+}
+
+// 期限がまだ決まっていないタスク（Inbox）
+function inboxTasks(tasks) {
+  return tasks.filter((t) => !t.done && !t.due).sort(byOrder);
 }
 
 // days を指定すると、明日からその日数分は、タスクがない日も含める
@@ -234,7 +239,7 @@ function parseTasks(raw) {
 if (typeof module !== 'undefined') {
   module.exports = {
     localDate, addDays, createTask, toggleDone, carriedOver, completeYesterday, updateTask, removeTask, nextDue, REPEATS, restoreTask, reorder, moveTask, nextDue, REPEATS,
-    todayTasks, futureGroups, completedTasks, stats, monthGrid, dayLabel, dueLabel,
+    todayTasks, inboxTasks, futureGroups, completedTasks, stats, monthGrid, dayLabel, dueLabel,
     parseTasks,
   };
 }
