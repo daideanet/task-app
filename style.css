@@ -109,6 +109,14 @@ ul { list-style: none; }
 .counts { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--sub); font-size: 13px; }
 .count.urgent { color: var(--red-text); }
 .rename { display: block; margin: 4px 0 0 auto; font-size: 13px; }
+.project-row { display: flex; align-items: flex-start; gap: 4px; }
+.project-row .project-head { flex: 1; min-width: 0; }
+.project-row .add-on { margin-top: 2px; }
+.new-project { margin-bottom: 12px; background: var(--fill); color: var(--red-text); font-weight: 600; }
+.project-add { display: flex; gap: 8px; }
+.project-add input { flex: 1; min-width: 0; }
+.project-add .primary { margin-left: 0; }
+.hint { color: var(--sub); font-size: 12px; padding: 4px 4px 4px; }
 
 .edit { width: 100%; }
 .actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; }

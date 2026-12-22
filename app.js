@@ -18,6 +18,7 @@ let newDue = null; // null はタブごとの初期値
 let weekOffset = 0; // PC の未来で、今週から何週先を見ているか
 let adding = null; // PC の未来で列の中に開いている入力欄 { date, title }
 let openProject = null; // プロジェクトタブで開いているプロジェクト名（'' はプロジェクトなし）
+let projectDraft = ''; // 開いているプロジェクトの追加欄に入力中の文字
 let undoAction = null; // 「元に戻す」で行うこと
 let toastTimer;
 const wide = window.matchMedia('(min-width: 900px)'); // PC向けの表示に切り替える幅
@@ -569,14 +570,52 @@ function weekView(today) {
 
 // ---- プロジェクト ----
 
+// プロジェクトを開く（もう一度押すと閉じる）。focusAdd なら追加欄へ
+function toggleProject(name, focusAdd = false) {
+  const closing = openProject === name && !focusAdd;
+  if (openProject !== name) projectDraft = '';
+  openProject = closing ? null : name;
+  render(focusAdd ? 'project-add' : `project:${name}`);
+}
+
+function newProject() {
+  const name = projectName(window.prompt('新しいプロジェクトの名前') ?? '');
+  if (name) toggleProject(name, true);
+}
+
+// 開いているプロジェクトにタスクを足す欄。期限なしで Inbox に入る
+function projectAddForm(name) {
+  const input = el('input', {
+    type: 'text', 'data-key': 'project-add', placeholder: 'タスクを追加（Enter）',
+    'aria-label': `${name || 'プロジェクトなし'}に追加するタスク`, autocomplete: 'off',
+  });
+  input.value = projectDraft;
+  input.addEventListener('input', () => { projectDraft = input.value; });
+  const form = el('form', { class: 'project-add' }, input, el('button', { type: 'submit', class: 'primary' }, '追加'));
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const task = createTask(projectDraft, { project: name });
+    if (!task) return;
+    projectDraft = ''; // 続けて入力できるように開いたままにする
+    commit([...tasks, task]);
+    render('project-add');
+  });
+  return [form, el('p', { class: 'hint' }, '期限なしで追加され、Inbox にも並びます')];
+}
+
 function projectsView() {
   const today = localDate();
   const groups = projectSummary(tasks, today).filter((g) => g.open || g.name);
+  // 作ったばかりでタスクがまだないプロジェクトも、開いている間は出す
+  if (openProject && !groups.some((g) => g.name === openProject)) {
+    groups.unshift({ name: openProject, open: 0, overdue: 0, today: 0, future: 0, inbox: 0, done: 0, tasks: [] });
+  }
+  const create = button('＋ 新しいプロジェクト', 'chip new-project', 'project:new', newProject);
   if (!groups.some((g) => g.name)) {
-    return [empty('タスクを編集してプロジェクトを選ぶと、ここにプロジェクトごとの件数が出ます')];
+    return [create, empty('プロジェクトを作るか、タスクを編集してプロジェクトを選ぶと、ここに件数が出ます')];
   }
   const max = Math.max(1, ...groups.map((g) => g.open));
-  return [el('div', { class: 'projects' }, ...groups.map((g) => projectCard(g, max, today)))];
+  return [create, el('div', { class: 'projects' }, ...groups.map((g) => projectCard(g, max, today)))];
 }
 
 function projectCard(g, max, today) {
@@ -588,17 +627,19 @@ function projectCard(g, max, today) {
   const counts = [['期限切れ', g.overdue, true], ['今日', g.today], ['これから', g.future], ['Inbox', g.inbox], ['完了', g.done]]
     .filter(([, n]) => n)
     .map(([name, n, urgent]) => el('span', { class: urgent ? 'count urgent' : 'count' }, `${name} ${n}`));
-  const head = button('', 'project-head', key, () => {
-    openProject = isOpen ? null : g.name;
-    render(key);
-  }, { 'aria-expanded': isOpen });
+  const head = button('', 'project-head', key, () => toggleProject(g.name), { 'aria-expanded': isOpen });
   head.append(
     el('span', { class: 'project-title' }, el('span', { class: 'project-name' }, label),
       el('span', { class: 'project-open' }, `${g.open}`, el('small', {}, '件'))),
     meter,
     el('span', { class: 'counts' }, ...(counts.length ? counts : [el('span', { class: 'count' }, 'タスクなし')])));
-  const card = el('section', { class: g.name ? 'card project' : 'card project none' }, head);
+  const add = button('＋', 'add-on', `project-plus:${g.name}`, () => toggleProject(g.name, true), {
+    'aria-label': `${label}にタスクを追加`,
+  });
+  const card = el('section', { class: g.name ? 'card project' : 'card project none' },
+    el('div', { class: 'project-row' }, head, add));
   if (isOpen) {
+    card.append(...projectAddForm(g.name));
     card.append(g.tasks.length
       ? taskList(g.tasks, (t) => {
         const { text, urgent } = dueLabel(t.due, today);
@@ -829,6 +870,8 @@ for (const node of document.querySelectorAll('[data-tab]')) {
     saveEdit();
     tab = node.dataset.tab;
     newDue = null;
+    openProject = null;
+    projectDraft = '';
     weekOffset = 0;
     adding = null;
     window.scrollTo(0, 0);
