@@ -91,6 +91,24 @@ ul { list-style: none; }
 .star { color: var(--red); padding: 0 8px; }
 .yesterday, .to-today { flex: none; min-height: 32px; padding: 0 12px; font-size: 13px; background: var(--fill); white-space: nowrap; }
 .done .star { opacity: 0.4; }
+.tag { align-self: flex-start; max-width: 100%; margin-top: 2px; padding: 0 8px; border-radius: 10px; background: var(--fill); color: var(--sub); font-size: 12px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.project-select { max-width: 12em; text-overflow: ellipsis; }
+
+/* プロジェクト */
+.projects { display: grid; gap: 12px; }
+.card.project { background: var(--fill); border-radius: 14px; padding: 4px 12px 8px; }
+.card.project .task { border-color: var(--line); }
+.project-head { width: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 8px 0; text-align: left; }
+.project-title { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.project-name { font-weight: 600; overflow-wrap: anywhere; }
+.project.none .project-name { color: var(--sub); }
+.project-open { font-size: 22px; font-weight: 700; white-space: nowrap; }
+.project-open small { font-size: 13px; font-weight: 400; color: var(--sub); margin-left: 2px; }
+.meter { display: block; height: 6px; border-radius: 3px; background: var(--bg); overflow: hidden; }
+.meter .fill { display: block; height: 100%; background: var(--red); border-radius: 3px; }
+.counts { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--sub); font-size: 13px; }
+.count.urgent { color: var(--red-text); }
+.rename { display: block; margin: 4px 0 0 auto; font-size: 13px; }
 
 .edit { width: 100%; }
 .actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
@@ -154,7 +172,7 @@ ul[data-empty]:empty::before { content: attr(data-empty); display: block; color:
   position: fixed;
   inset: auto 0 0;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   max-width: 600px;
   margin: 0 auto;
   padding: 6px 0 calc(6px + env(safe-area-inset-bottom));
@@ -224,7 +242,7 @@ th { color: var(--sub); }
   .side-closed .tabs button[data-tab] { justify-content: center; gap: 0; padding: 0; font-size: 0; }
   main { max-width: none; margin: 0; padding: 32px 32px 48px calc(var(--side) + 32px); }
   header, #add-form, #login, #notice { max-width: 720px; }
-  [data-tab="today"] #view, [data-tab="inbox"] #view { max-width: 720px; }
+  [data-tab="today"] #view, [data-tab="inbox"] #view, [data-tab="projects"] #view { max-width: 720px; }
 
   .tabs {
     inset: 0 auto 0 0;

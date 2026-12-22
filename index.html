@@ -35,6 +35,7 @@
           <option value="weekly">毎週</option>
           <option value="monthly">毎月</option>
         </select>
+        <select id="new-project" class="chip project-select" aria-label="プロジェクト"></select>
         <button type="button" id="new-important" class="chip" aria-pressed="false">★ 重要</button>
         <button type="submit" class="primary">追加</button>
       </div>
@@ -71,6 +72,10 @@
     <button type="button" data-tab="future">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
       未来
+    </button>
+    <button type="button" data-tab="projects">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      プロジェクト
     </button>
     <button type="button" data-tab="review">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-7M12 20V5M19 20v-11"/></svg>

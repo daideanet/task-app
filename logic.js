@@ -44,7 +44,10 @@ function schedule(due, repeat, now = Date.now()) {
   return { due: day, repeat, repeatDay: repeat ? Number(day.slice(8)) : 0 };
 }
 
-function createTask(title, { due = '', important = false, repeat = '', now = Date.now(), id } = {}) {
+// プロジェクト名は前後の空白を除き、長すぎる分は切る
+const projectName = (name) => (typeof name === 'string' ? name.trim().slice(0, 40) : '');
+
+function createTask(title, { due = '', important = false, repeat = '', project = '', now = Date.now(), id } = {}) {
   const name = title.trim();
   if (!name) return null;
   return {
@@ -52,6 +55,7 @@ function createTask(title, { due = '', important = false, repeat = '', now = Dat
     title: name,
     done: false,
     important,
+    project: projectName(project),
     ...schedule(due, repeat, now),
     createdAt: now,
     doneAt: null,
@@ -96,12 +100,13 @@ function completeYesterday(tasks, id, today = localDate()) {
   return toggleDone(tasks, id, toDate(today).getTime() - 1000);
 }
 
-function updateTask(tasks, id, { title, due, important, repeat = '' }) {
+function updateTask(tasks, id, { title, due, important, repeat = '', project }) {
   return tasks.map((t) => {
     if (t.id !== id) return t;
     // 日付も繰り返しも変えていなければ、毎月の「元の日」はそのままにする
     const timing = due === t.due && repeat === t.repeat ? {} : schedule(due, repeat);
-    return { ...t, title: title.trim() || t.title, important, ...timing };
+    const named = project === undefined ? {} : { project: projectName(project) };
+    return { ...t, title: title.trim() || t.title, important, ...named, ...timing };
   });
 }
 
@@ -134,6 +139,45 @@ function todayTasks(tasks, today) {
 // 期限がまだ決まっていないタスク（Inbox）
 function inboxTasks(tasks) {
   return tasks.filter((t) => !t.done && !t.due).sort(byOrder);
+}
+
+// 使われているプロジェクト名（五十音順）
+function projectNames(tasks) {
+  return [...new Set(tasks.map((t) => t.project).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ja'));
+}
+
+// プロジェクトごとの件数。未完了の多い順で、プロジェクトなしは最後
+function projectSummary(tasks, today) {
+  const groups = new Map();
+  for (const t of tasks) {
+    const name = t.project || '';
+    if (!groups.has(name)) {
+      groups.set(name, { name, open: 0, overdue: 0, today: 0, future: 0, inbox: 0, done: 0, tasks: [] });
+    }
+    const g = groups.get(name);
+    if (t.done) {
+      g.done += 1;
+      continue;
+    }
+    g.open += 1;
+    g.tasks.push(t);
+    if (!t.due) g.inbox += 1;
+    else if (t.due < today) g.overdue += 1;
+    else if (t.due === today) g.today += 1;
+    else g.future += 1;
+  }
+  // 期限の近い順、期限なしは最後
+  const byDue = (a, b) => (a.due || '9999').localeCompare(b.due || '9999') || a.order - b.order;
+  return [...groups.values()]
+    .map((g) => ({ ...g, tasks: g.tasks.sort(byDue) }))
+    .sort((a, b) => (a.name === '') - (b.name === '') || b.open - a.open || a.name.localeCompare(b.name, 'ja'));
+}
+
+// プロジェクトの名前を変える（同じ名前があれば、そこにまとまる）
+function renameProject(tasks, from, to) {
+  const name = projectName(to);
+  if (!from || !name || name === from) return tasks;
+  return tasks.map((t) => (t.project === from ? { ...t, project: name } : t));
 }
 
 // days を指定すると、明日からその日数分は、タスクがない日も含める
@@ -233,6 +277,7 @@ function normalize(t) {
     title: t.title,
     done: t.done === true,
     important: t.important === true,
+    project: projectName(t.project),
     due: /^\d{4}-\d{2}-\d{2}$/.test(t.due) ? t.due : '',
     repeat: Object.hasOwn(REPEATS, t.repeat) ? t.repeat : '',
     repeatDay: Number.isInteger(t.repeatDay) ? t.repeatDay : 0,
@@ -255,6 +300,7 @@ function parseTasks(raw) {
 if (typeof module !== 'undefined') {
   module.exports = {
     localDate, addDays, createTask, toggleDone, carriedOver, completeYesterday, updateTask, removeTask, nextDue, REPEATS, restoreTask, reorder, moveTask, nextDue, REPEATS,
+    projectNames, projectSummary, renameProject,
     todayTasks, inboxTasks, futureGroups, weekDays, completedTasks, stats, monthGrid, dayLabel, dueLabel,
     parseTasks,
   };

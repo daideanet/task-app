@@ -17,6 +17,7 @@ let editing = null; // { id, title, due, important }
 let newDue = null; // null はタブごとの初期値
 let weekOffset = 0; // PC の未来で、今週から何週先を見ているか
 let adding = null; // PC の未来で列の中に開いている入力欄 { date, title }
+let openProject = null; // プロジェクトタブで開いているプロジェクト名（'' はプロジェクトなし）
 let undoAction = null; // 「元に戻す」で行うこと
 let toastTimer;
 const wide = window.matchMedia('(min-width: 900px)'); // PC向けの表示に切り替える幅
@@ -183,7 +184,7 @@ function saveEdit() {
 function openEdit(id) {
   saveEdit();
   const task = tasks.find((t) => t.id === id);
-  editing = { id, title: task.title, due: task.due, important: task.important, repeat: task.repeat };
+  editing = { id, title: task.title, due: task.due, important: task.important, repeat: task.repeat, project: task.project };
   render(`${id}:name`);
 }
 
@@ -309,6 +310,33 @@ function moveByKey(event, row) {
   applyMove(id, null, ids);
 }
 
+// ---- プロジェクトの選択 ----
+
+const NEW_PROJECT = '__new__';
+
+// select にプロジェクトの選択肢を入れる。「新しいプロジェクト」を選ぶと名前を聞く
+function fillProjects(select, value) {
+  const names = projectNames(tasks);
+  if (value && !names.includes(value)) names.push(value);
+  select.replaceChildren(
+    el('option', { value: '' }, 'プロジェクトなし'),
+    ...names.map((name) => el('option', { value: name }, name)),
+    el('option', { value: NEW_PROJECT }, '＋ 新しいプロジェクト'));
+  select.value = value;
+  select.dataset.value = value;
+}
+
+function watchProject(select, onChange) {
+  select.addEventListener('change', () => {
+    let value = select.value;
+    if (value === NEW_PROJECT) {
+      value = projectName(window.prompt('新しいプロジェクトの名前') ?? '') || select.dataset.value || '';
+    }
+    fillProjects(select, value);
+    onChange(value);
+  });
+}
+
 // ---- 一覧 ----
 
 // 昨日チェックし忘れたタスクを、昨日の完了として記録する
@@ -346,6 +374,7 @@ function viewRow(task, { sortable = false, note = '', urgent = false, yesterday 
   title.append(el('span', { class: 'name' }, task.title));
   if (note) title.append(el('span', { class: urgent ? 'due urgent' : 'due' }, note));
   if (task.repeat) title.append(el('span', { class: 'due' }, `↻ ${REPEATS[task.repeat]}`));
+  if (task.project && tab !== 'projects') title.append(el('span', { class: 'tag' }, task.project));
   const row = el('li', { class: task.done ? 'task done' : 'task', 'data-id': task.id }, check, title);
   if (yesterday) {
     row.append(button('昨日完了', 'chip yesterday', `${task.id}:yesterday`, () => markYesterday(task), {
@@ -401,9 +430,13 @@ function editRow(task) {
   repeat.value = editing.repeat;
   repeat.addEventListener('change', () => { editing.repeat = repeat.value; });
 
+  const project = el('select', { class: 'chip project-select', 'data-key': `${task.id}:project`, 'aria-label': 'プロジェクト' });
+  fillProjects(project, editing.project);
+  watchProject(project, (value) => { editing.project = value; });
+
   const form = el('form', { class: 'edit' },
     name,
-    el('div', { class: 'options' }, due, repeat, star),
+    el('div', { class: 'options' }, due, repeat, project, star),
     el('div', { class: 'actions' },
       button('削除', 'text danger', `${task.id}:delete`, deleteEditing),
       button('キャンセル', 'text', `${task.id}:cancel`, () => closeEdit(false)),
@@ -534,6 +567,57 @@ function weekView(today) {
   return [nav, el('div', { class: 'board' }, ...weeks.map(row))];
 }
 
+// ---- プロジェクト ----
+
+function projectsView() {
+  const today = localDate();
+  const groups = projectSummary(tasks, today).filter((g) => g.open || g.name);
+  if (!groups.some((g) => g.name)) {
+    return [empty('タスクを編集してプロジェクトを選ぶと、ここにプロジェクトごとの件数が出ます')];
+  }
+  const max = Math.max(1, ...groups.map((g) => g.open));
+  return [el('div', { class: 'projects' }, ...groups.map((g) => projectCard(g, max, today)))];
+}
+
+function projectCard(g, max, today) {
+  const label = g.name || 'プロジェクトなし';
+  const key = `project:${g.name}`;
+  const isOpen = openProject === g.name;
+  const meter = el('span', { class: 'meter' }, el('span', { class: 'fill' }));
+  meter.firstChild.style.width = `${(g.open / max) * 100}%`;
+  const counts = [['期限切れ', g.overdue, true], ['今日', g.today], ['これから', g.future], ['Inbox', g.inbox], ['完了', g.done]]
+    .filter(([, n]) => n)
+    .map(([name, n, urgent]) => el('span', { class: urgent ? 'count urgent' : 'count' }, `${name} ${n}`));
+  const head = button('', 'project-head', key, () => {
+    openProject = isOpen ? null : g.name;
+    render(key);
+  }, { 'aria-expanded': isOpen });
+  head.append(
+    el('span', { class: 'project-title' }, el('span', { class: 'project-name' }, label),
+      el('span', { class: 'project-open' }, `${g.open}`, el('small', {}, '件'))),
+    meter,
+    el('span', { class: 'counts' }, ...(counts.length ? counts : [el('span', { class: 'count' }, 'タスクなし')])));
+  const card = el('section', { class: g.name ? 'card project' : 'card project none' }, head);
+  if (isOpen) {
+    card.append(g.tasks.length
+      ? taskList(g.tasks, (t) => {
+        const { text, urgent } = dueLabel(t.due, today);
+        return { note: text || '期限なし', urgent };
+      })
+      : empty('未完了のタスクはありません'));
+    if (g.name) {
+      card.append(button('名前を変える', 'text rename', `rename:${g.name}`, () => {
+        const next = projectName(window.prompt('プロジェクトの新しい名前', g.name) ?? '');
+        if (!next || next === g.name) return;
+        commit(renameProject(tasks, g.name, next));
+        openProject = next;
+        render(`project:${next}`);
+      }));
+    }
+  }
+  return card;
+}
+
 // ---- 振り返り ----
 
 function chart(series) {
@@ -617,11 +701,12 @@ function render(focus = document.activeElement?.dataset.key) {
     + ' ' + now.toLocaleDateString('ja-JP', { weekday: 'long' });
   const today = localDate(now);
   shownDay = today;
-  $('#heading').textContent = { inbox: 'Inbox', today: '今日', future: '未来', review: '振り返り' }[tab];
+  $('#heading').textContent = { inbox: 'Inbox', today: '今日', future: '未来', projects: 'プロジェクト', review: '振り返り' }[tab];
   $('#remaining').textContent = {
     inbox: () => `${inboxTasks(tasks).length}件`,
     today: () => `残り${todayTasks(tasks, today).open.length}件`,
     future: () => `${futureGroups(tasks, today).reduce((n, g) => n + g.tasks.length, 0)}件`,
+    projects: () => `${projectNames(tasks).length}件`,
     review: () => '',
   }[tab]();
   if (!ready) $('#remaining').textContent = '';
@@ -630,15 +715,16 @@ function render(focus = document.activeElement?.dataset.key) {
     else node.removeAttribute('aria-current');
   }
   // PC の未来は、列の「＋」から追加する
-  $('#add-form').hidden = loggedOut || tab === 'review' || (wide.matches && tab === 'future');
+  $('#add-form').hidden = loggedOut || tab === 'review' || tab === 'projects' || (wide.matches && tab === 'future');
   $('#login').hidden = !loggedOut;
   $('.tabs').hidden = loggedOut;
   $('#new-due').textContent = dueText(chosenDue());
+  fillProjects($('#new-project'), $('#new-project').dataset.value ?? '');
   for (const node of document.querySelectorAll('[data-quick]')) {
     node.setAttribute('aria-pressed', chosenDue() === quickDate(node.dataset.quick));
   }
   $('#new-title').placeholder = wide.matches ? '新しいタスク（N キー）' : '新しいタスク';
-  const views = { inbox: inboxView, today: todayView, future: futureView, review: reviewView };
+  const views = { inbox: inboxView, today: todayView, future: futureView, projects: projectsView, review: reviewView };
   // 読み込みが終わるまでは一覧を出さない（空と見間違えないように）
   document.body.dataset.tab = tab;
   document.body.classList.toggle('logged-out', loggedOut);
@@ -673,7 +759,7 @@ document.addEventListener('keydown', (e) => {
   if (e.code !== 'KeyN' || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
   if (loggedOut || !ready || $('#calendar').open || e.target.closest('input, select, textarea')) return;
   e.preventDefault();
-  if (tab === 'review') tab = 'today';
+  if (tab === 'review' || tab === 'projects') tab = 'today';
   if (wide.matches && tab === 'future') {
     // 今週は明日、先の週を見ているときは最初の日
     const date = weekOffset ? weekDays(tasks, localDate(), weekOffset)[0][0].date : addDays(localDate(), 1);
@@ -698,6 +784,8 @@ $('#side-toggle').addEventListener('click', () => {
 });
 try { setSide(localStorage.getItem(SIDE_KEY) === '1'); } catch {}
 
+watchProject($('#new-project'), () => {});
+
 $('#new-due').addEventListener('click', () => {
   openCalendar(chosenDue(), (date) => {
     newDue = date;
@@ -709,11 +797,13 @@ function addTask(due) {
   const task = createTask($('#new-title').value, {
     due,
     repeat: $('#new-repeat').value,
+    project: $('#new-project').dataset.value ?? '',
     important: newStar.getAttribute('aria-pressed') === 'true',
   });
   if (!task) return;
   commit([...tasks, task]);
   $('#add-form').reset();
+  fillProjects($('#new-project'), '');
   newStar.setAttribute('aria-pressed', 'false');
   newDue = null;
   // いま見ているタブに出ないときは、どこに入ったかを知らせる
