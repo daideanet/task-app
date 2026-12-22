@@ -16,6 +16,7 @@ let tableOpen = false;
 let editing = null; // { id, title, due, important }
 let newDue = null; // null はタブごとの初期値
 let weekOffset = 0; // PC の未来で、今週から何週先を見ているか
+let adding = null; // PC の未来で列の中に開いている入力欄 { date, title }
 let undoAction = null; // 「元に戻す」で行うこと
 let toastTimer;
 const wide = window.matchMedia('(min-width: 900px)'); // PC向けの表示に切り替える幅
@@ -449,12 +450,43 @@ function inboxView() {
   return [zone('', null, open, '期限が決まっていないタスクはありません', () => ({ sortable: true, toToday: true }))];
 }
 
-function dayHeading(date, label) {
-  const add = button('＋', 'add-on', `add:${date}`, () => {
-    newDue = date;
-    render('new-title');
-    window.scrollTo({ top: 0 });
-  }, { 'aria-label': `${label}のタスクを追加` });
+// スマートフォン: 上の追加欄の期限をその日にする
+function addAtTop(date) {
+  newDue = date;
+  render('new-title');
+  window.scrollTo({ top: 0 });
+}
+
+// PC: 列の中の入力欄を開く。もう一度押すと閉じる
+function toggleAdding(date) {
+  adding = adding?.date === date ? null : { date, title: '' };
+  render(adding ? 'add-input' : `add:${date}`);
+}
+
+function addForm(date, label) {
+  const input = el('input', {
+    type: 'text', 'data-key': 'add-input', placeholder: 'タスク名（Enter で追加）',
+    'aria-label': `${label}の新しいタスク`, autocomplete: 'off',
+  });
+  input.value = adding.title;
+  input.addEventListener('input', () => { adding.title = input.value; });
+  const form = el('form', { class: 'add-inline' }, input);
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const task = createTask(adding.title, { due: date });
+    if (!task) return;
+    adding.title = ''; // 続けて入力できるように開いたままにする
+    commit([...tasks, task]);
+    render('add-input');
+  });
+  form.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229) toggleAdding(date);
+  });
+  return form;
+}
+
+function dayHeading(date, label, onAdd = addAtTop) {
+  const add = button('＋', 'add-on', `add:${date}`, () => onAdd(date), { 'aria-label': `${label}のタスクを追加` });
   return el('div', { class: 'day-heading' }, el('h2', {}, label), add);
 }
 
@@ -471,15 +503,24 @@ function weekView(today) {
   const weeks = weekDays(tasks, today, weekOffset);
   const column = ({ date, past, tasks: list }) => {
     const label = dayLabel(date, today);
-    if (past) return el('section', { class: 'group past' }, el('div', { class: 'day-heading' }, el('h2', {}, label)));
-    return zone(date, dayHeading(date, label), list, '予定なし',
-      date === today ? dueNote : () => ({ sortable: true }));
+    const options = (task) => {
+      if (task.done) return {};
+      return date === today ? dueNote(task) : { sortable: true };
+    };
+    if (past) {
+      return el('section', { class: 'group past' },
+        el('div', { class: 'day-heading' }, el('h2', {}, label)), taskList(list, options));
+    }
+    const section = zone(date, dayHeading(date, label, toggleAdding), list, '予定なし', options);
+    if (adding?.date === date) section.querySelector('ul').before(addForm(date, label));
+    return section;
   };
   const row = (days) => el('div', { class: 'week-row' },
     ...days.slice(0, 5).map(column),
     el('div', { class: 'weekend' }, ...days.slice(5).map(column)));
   const move = (offset, key) => {
     weekOffset = offset;
+    adding = null;
     render(key);
   };
   const prev = button('‹', 'week-step', 'week:prev', () => move(weekOffset - 1, weekOffset > 1 ? 'week:prev' : 'week:next'),
@@ -492,10 +533,6 @@ function weekView(today) {
     button('今週', 'text', 'week:now', () => move(0, 'week:now')));
   return [nav, el('div', { class: 'board' }, ...weeks.map(row))];
 }
-
-// PC の未来で、その日の列が画面に出ているか
-const onBoard = (date) => wide.matches && tab === 'future'
-  && weekDays(tasks, localDate(), weekOffset).flat().some((d) => !d.past && d.date === date);
 
 // ---- 振り返り ----
 
@@ -592,7 +629,8 @@ function render(focus = document.activeElement?.dataset.key) {
     if (node.dataset.tab === tab) node.setAttribute('aria-current', 'page');
     else node.removeAttribute('aria-current');
   }
-  $('#add-form').hidden = loggedOut || tab === 'review';
+  // PC の未来は、列の「＋」から追加する
+  $('#add-form').hidden = loggedOut || tab === 'review' || (wide.matches && tab === 'future');
   $('#login').hidden = !loggedOut;
   $('.tabs').hidden = loggedOut;
   $('#new-due').textContent = dueText(chosenDue());
@@ -636,9 +674,29 @@ document.addEventListener('keydown', (e) => {
   if (loggedOut || !ready || $('#calendar').open || e.target.closest('input, select, textarea')) return;
   e.preventDefault();
   if (tab === 'review') tab = 'today';
+  if (wide.matches && tab === 'future') {
+    // 今週は明日、先の週を見ているときは最初の日
+    const date = weekOffset ? weekDays(tasks, localDate(), weekOffset)[0][0].date : addDays(localDate(), 1);
+    adding = { date, title: '' };
+    return render('add-input');
+  }
   window.scrollTo({ top: 0 });
   render('new-title');
 });
+
+// PC のサイドバーの開け閉じ（次に開いたときも同じ状態にする）
+const SIDE_KEY = 'task-app:side-closed';
+function setSide(closed) {
+  document.body.classList.toggle('side-closed', closed);
+  $('#side-toggle').setAttribute('aria-expanded', !closed);
+  $('#side-toggle').setAttribute('aria-label', closed ? 'サイドバーを開く' : 'サイドバーを閉じる');
+}
+$('#side-toggle').addEventListener('click', () => {
+  const closed = !document.body.classList.contains('side-closed');
+  setSide(closed);
+  try { localStorage.setItem(SIDE_KEY, closed ? '1' : ''); } catch {}
+});
+try { setSide(localStorage.getItem(SIDE_KEY) === '1'); } catch {}
 
 $('#new-due').addEventListener('click', () => {
   openCalendar(chosenDue(), (date) => {
@@ -661,9 +719,7 @@ function addTask(due) {
   // いま見ているタブに出ないときは、どこに入ったかを知らせる
   const today = localDate();
   const goesTo = !task.due ? 'inbox' : task.due > today ? 'future' : 'today';
-  // PC の未来は今日の列もあるが、Inbox と表示中の2週間より先は出ない
-  const hidden = wide.matches && tab === 'future' ? !onBoard(task.due) : goesTo !== tab;
-  if (hidden) {
+  if (goesTo !== tab) {
     showToast({
       inbox: '「Inbox」に追加しました',
       today: '「今日」に追加しました',
@@ -684,6 +740,7 @@ for (const node of document.querySelectorAll('[data-tab]')) {
     tab = node.dataset.tab;
     newDue = null;
     weekOffset = 0;
+    adding = null;
     window.scrollTo(0, 0);
     render();
   });

@@ -144,15 +144,18 @@ function futureGroups(tasks, today, days = 0) {
   return dates.map((date) => ({ date, tasks: open.filter((t) => t.due === date).sort(byOrder) }));
 }
 
-// 月曜始まりの2週間。offset は今週から何週先か。過ぎた日は空にする
+// 月曜始まりの2週間。offset は今週から何週先か。
+// 完了したタスクも期限の日に残す（期限切れを今日終えた場合は今日の列）。過ぎた日は完了分だけ
 function weekDays(tasks, today, offset) {
   const monday = addDays(today, -((toDate(today).getDay() + 6) % 7) + offset * 7);
+  const columnOf = (t) => {
+    if (!t.due) return '';
+    if (t.due >= today) return t.due;
+    return !t.done || doneDay(t) === today ? today : t.due;
+  };
   const day = (i) => {
     const date = addDays(monday, i);
-    const list = date < today ? []
-      : date === today ? todayTasks(tasks, today).open
-        : tasks.filter((t) => !t.done && t.due === date).sort(byOrder);
-    return { date, past: date < today, tasks: list };
+    return { date, past: date < today, tasks: tasks.filter((t) => columnOf(t) === date).sort(byOrder) };
   };
   return [0, 7].map((start) => Array.from({ length: 7 }, (_, i) => day(start + i)));
 }

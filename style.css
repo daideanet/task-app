@@ -162,6 +162,7 @@ ul[data-empty]:empty::before { content: attr(data-empty); display: block; color:
   border-top: 1px solid var(--line);
 }
 .tabs button { display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--sub); font-size: 11px; line-height: 1.3; }
+.tabs #side-toggle { display: none; }
 .tabs button[aria-current="page"] { color: var(--red-text); font-weight: 600; }
 .tabs svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
@@ -215,14 +216,19 @@ th { color: var(--sub); }
 /* ---- PC ---- */
 @media (min-width: 900px) {
   body { --side: 200px; }
+  body.side-closed { --side: 64px; }
   body.logged-out { --side: 0px; }
+  .tabs #side-toggle { display: flex; align-self: flex-end; justify-content: center; margin-bottom: 8px; }
+  .side-closed .tabs { padding-inline: 8px; }
+  .side-closed .tabs #side-toggle { align-self: stretch; }
+  .side-closed .tabs button[data-tab] { justify-content: center; gap: 0; padding: 0; font-size: 0; }
   main { max-width: none; margin: 0; padding: 32px 32px 48px calc(var(--side) + 32px); }
   header, #add-form, #login, #notice { max-width: 720px; }
   [data-tab="today"] #view, [data-tab="inbox"] #view { max-width: 720px; }
 
   .tabs {
     inset: 0 auto 0 0;
-    width: 200px;
+    width: var(--side);
     margin: 0;
     padding: 32px 12px;
     display: flex;
@@ -248,7 +254,10 @@ th { color: var(--sub); }
   .board .week-row .yesterday { order: 1; flex-basis: calc(100% - 36px); margin-left: 36px; }
   .weekend { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
   .weekend .group { flex: 1; }
-  .board .past { opacity: 0.45; }
+  .board .past { opacity: 0.7; }
+  .board .past .day-heading { min-height: 44px; }
+  .add-inline { margin-bottom: 6px; }
+  .add-inline input { font-size: 15px; }
   .board .group { min-width: 0; display: flex; flex-direction: column; background: var(--fill); border-radius: 14px; padding: 4px 8px 8px; }
   #view .board h2 { font-size: 13px; padding-left: 4px; }
   .board ul { flex: 1; }
