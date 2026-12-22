@@ -235,8 +235,21 @@ th { color: var(--sub); }
   .tabs button[aria-current="page"] { background: var(--fill); }
   #toast { bottom: 24px; }
 
-  .board { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 12px; align-items: stretch; min-height: calc(100vh - 290px); }
-  .board .group { flex: 0 0 232px; display: flex; flex-direction: column; background: var(--fill); border-radius: 14px; padding: 4px 8px 8px; }
+  .week-nav { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
+  .week-step { font-size: 26px; color: var(--red); }
+  .week-step:disabled { color: var(--line); cursor: default; }
+  .week-range { font-size: 15px; font-weight: 600; min-width: 220px; text-align: center; }
+
+  .board { overflow-x: auto; padding-bottom: 12px; }
+  .week-row { display: grid; grid-template-columns: repeat(6, minmax(150px, 1fr)); gap: 12px; min-height: 220px; }
+  .week-row + .week-row { margin-top: 16px; }
+  /* 列が狭いので「昨日完了」はタスク名の下の段に置く */
+  .board .week-row .task { flex-wrap: wrap; }
+  .board .week-row .yesterday { order: 1; flex-basis: calc(100% - 36px); margin-left: 36px; }
+  .weekend { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .weekend .group { flex: 1; }
+  .board .past { opacity: 0.45; }
+  .board .group { min-width: 0; display: flex; flex-direction: column; background: var(--fill); border-radius: 14px; padding: 4px 8px 8px; }
   #view .board h2 { font-size: 13px; padding-left: 4px; }
   .board ul { flex: 1; }
   .board .task { background: var(--bg); border: 0; border-radius: 10px; margin-bottom: 6px; padding: 4px 2px; gap: 0; }

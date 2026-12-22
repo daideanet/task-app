@@ -15,6 +15,7 @@ let range = 7;
 let tableOpen = false;
 let editing = null; // { id, title, due, important }
 let newDue = null; // null はタブごとの初期値
+let weekOffset = 0; // PC の未来で、今週から何週先を見ているか
 let undoAction = null; // 「元に戻す」で行うこと
 let toastTimer;
 const wide = window.matchMedia('(min-width: 900px)'); // PC向けの表示に切り替える幅
@@ -459,13 +460,42 @@ function dayHeading(date, label) {
 
 function futureView() {
   const today = localDate();
-  const column = (date, label, list, options) => zone(date, dayHeading(date, label), list, '予定なし', options);
-  const columns = futureGroups(tasks, today, wide.matches ? 14 : 7)
-    .map((g) => column(g.date, dayLabel(g.date, today), g.tasks, () => ({ sortable: true })));
-  // PC は今日の列も並べて、今日と先の日の間を行き来できるようにする
-  if (wide.matches) columns.unshift(column(today, dayLabel(today, today), todayTasks(tasks, today).open, dueNote));
-  return [el('div', { class: wide.matches ? 'board' : 'days' }, ...columns)];
+  if (wide.matches) return weekView(today);
+  const columns = futureGroups(tasks, today, 7).map((g) => zone(g.date,
+    dayHeading(g.date, dayLabel(g.date, today)), g.tasks, '予定なし', () => ({ sortable: true })));
+  return [el('div', { class: 'days' }, ...columns)];
 }
+
+// PC: 月〜日の2週間。今日の列もあるので、今日と先の日の間を行き来できる
+function weekView(today) {
+  const weeks = weekDays(tasks, today, weekOffset);
+  const column = ({ date, past, tasks: list }) => {
+    const label = dayLabel(date, today);
+    if (past) return el('section', { class: 'group past' }, el('div', { class: 'day-heading' }, el('h2', {}, label)));
+    return zone(date, dayHeading(date, label), list, '予定なし',
+      date === today ? dueNote : () => ({ sortable: true }));
+  };
+  const row = (days) => el('div', { class: 'week-row' },
+    ...days.slice(0, 5).map(column),
+    el('div', { class: 'weekend' }, ...days.slice(5).map(column)));
+  const move = (offset, key) => {
+    weekOffset = offset;
+    render(key);
+  };
+  const prev = button('‹', 'week-step', 'week:prev', () => move(weekOffset - 1, weekOffset > 1 ? 'week:prev' : 'week:next'),
+    { 'aria-label': '前の週' });
+  prev.disabled = weekOffset === 0;
+  const next = button('›', 'week-step', 'week:next', () => move(weekOffset + 1, 'week:next'), { 'aria-label': '次の週' });
+  const range = `${dayLabel(weeks[0][0].date, today).replace(/^(今日|明日) /, '')}〜 ${dayLabel(weeks[1][6].date, today).replace(/^(今日|明日) /, '')}`;
+  const nav = el('div', { class: 'week-nav' },
+    prev, el('span', { class: 'week-range', 'aria-live': 'polite' }, range), next,
+    button('今週', 'text', 'week:now', () => move(0, 'week:now')));
+  return [nav, el('div', { class: 'board' }, ...weeks.map(row))];
+}
+
+// PC の未来で、その日の列が画面に出ているか
+const onBoard = (date) => wide.matches && tab === 'future'
+  && weekDays(tasks, localDate(), weekOffset).flat().some((d) => !d.past && d.date === date);
 
 // ---- 振り返り ----
 
@@ -631,8 +661,9 @@ function addTask(due) {
   // いま見ているタブに出ないときは、どこに入ったかを知らせる
   const today = localDate();
   const goesTo = !task.due ? 'inbox' : task.due > today ? 'future' : 'today';
-  const onBoard = wide.matches && tab === 'future' && goesTo !== 'inbox'; // PC の未来には今日の列もある
-  if (goesTo !== tab && !onBoard) {
+  // PC の未来は今日の列もあるが、Inbox と表示中の2週間より先は出ない
+  const hidden = wide.matches && tab === 'future' ? !onBoard(task.due) : goesTo !== tab;
+  if (hidden) {
     showToast({
       inbox: '「Inbox」に追加しました',
       today: '「今日」に追加しました',
@@ -652,6 +683,7 @@ for (const node of document.querySelectorAll('[data-tab]')) {
     saveEdit();
     tab = node.dataset.tab;
     newDue = null;
+    weekOffset = 0;
     window.scrollTo(0, 0);
     render();
   });

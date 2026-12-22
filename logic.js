@@ -144,6 +144,19 @@ function futureGroups(tasks, today, days = 0) {
   return dates.map((date) => ({ date, tasks: open.filter((t) => t.due === date).sort(byOrder) }));
 }
 
+// 月曜始まりの2週間。offset は今週から何週先か。過ぎた日は空にする
+function weekDays(tasks, today, offset) {
+  const monday = addDays(today, -((toDate(today).getDay() + 6) % 7) + offset * 7);
+  const day = (i) => {
+    const date = addDays(monday, i);
+    const list = date < today ? []
+      : date === today ? todayTasks(tasks, today).open
+        : tasks.filter((t) => !t.done && t.due === date).sort(byOrder);
+    return { date, past: date < today, tasks: list };
+  };
+  return [0, 7].map((start) => Array.from({ length: 7 }, (_, i) => day(start + i)));
+}
+
 // 別の日へ移す（due が null なら日付は変えない）。ids があれば、移動先をその順に並べる
 function moveTask(tasks, id, due, ids) {
   const moved = due === null ? tasks : tasks.map((t) => (t.id === id ? { ...t, due } : t));
@@ -239,7 +252,7 @@ function parseTasks(raw) {
 if (typeof module !== 'undefined') {
   module.exports = {
     localDate, addDays, createTask, toggleDone, carriedOver, completeYesterday, updateTask, removeTask, nextDue, REPEATS, restoreTask, reorder, moveTask, nextDue, REPEATS,
-    todayTasks, inboxTasks, futureGroups, completedTasks, stats, monthGrid, dayLabel, dueLabel,
+    todayTasks, inboxTasks, futureGroups, weekDays, completedTasks, stats, monthGrid, dayLabel, dueLabel,
     parseTasks,
   };
 }
