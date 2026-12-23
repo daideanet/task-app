@@ -15,6 +15,7 @@ let range = 7;
 let tableOpen = false;
 let editing = null; // { id, title, due, important }
 let newDue = null; // null はタブごとの初期値
+let newWeekdays = []; // 追加欄で選んだ繰り返しの曜日（空は期限の曜日）
 let weekOffset = 0; // PC の未来で、今週から何週先を見ているか
 let adding = null; // PC の未来で列の中に開いている入力欄 { date, title }
 let openProject = null; // プロジェクトタブで開いているプロジェクト名（'' はプロジェクトなし）
@@ -154,6 +155,16 @@ function button(label, className, key, onClick, props = {}) {
   return node;
 }
 
+// 毎週の繰り返しで曜日を選ぶボタン。何も選んでいないときは期限の曜日が選ばれて見える
+function weekdayPicker(prefix, days, due, onChange) {
+  const shown = days.length ? days : [weekdayOf(due || localDate())];
+  return el('div', { class: 'weekdays', role: 'group', 'aria-label': '繰り返す曜日' },
+    ...[...WEEKDAYS].map((name, d) => button(name, 'chip day-of-week', `${prefix}:weekday:${d}`, () => {
+      const next = shown.includes(d) ? shown.filter((x) => x !== d) : [...shown, d].sort((a, b) => a - b);
+      if (next.length) onChange(next, `${prefix}:weekday:${d}`); // 1つは残す
+    }, { 'aria-pressed': shown.includes(d), 'aria-label': `${name}曜日` })));
+}
+
 function focusKey(key) {
   const node = document.querySelector(`[data-key="${CSS.escape(key)}"]`);
   (node ?? $(`[data-tab="${tab}"]`)).focus();
@@ -185,7 +196,7 @@ function saveEdit() {
 function openEdit(id) {
   saveEdit();
   const task = tasks.find((t) => t.id === id);
-  editing = { id, title: task.title, due: task.due, important: task.important, repeat: task.repeat, project: task.project };
+  editing = { id, title: task.title, due: task.due, important: task.important, repeat: task.repeat, weekdays: task.repeatWeekdays ?? [], project: task.project };
   render(`${id}:name`);
 }
 
@@ -374,7 +385,7 @@ function viewRow(task, { sortable = false, note = '', urgent = false, yesterday 
   const title = button('', 'title', `${task.id}:title`, () => openEdit(task.id));
   title.append(el('span', { class: 'name' }, task.title));
   if (note) title.append(el('span', { class: urgent ? 'due urgent' : 'due' }, note));
-  if (task.repeat) title.append(el('span', { class: 'due' }, `↻ ${REPEATS[task.repeat]}`));
+  if (task.repeat) title.append(el('span', { class: 'due' }, `↻ ${repeatLabel(task)}`));
   if (task.project && tab !== 'projects') title.append(el('span', { class: 'tag' }, task.project));
   const row = el('li', { class: task.done ? 'task done' : 'task', 'data-id': task.id }, check, title);
   if (yesterday) {
@@ -429,7 +440,10 @@ function editRow(task) {
   const repeat = el('select', { class: 'chip', 'data-key': `${task.id}:repeat`, 'aria-label': '繰り返し' },
     ...Object.entries(REPEATS).map(([value, label]) => el('option', { value }, label)));
   repeat.value = editing.repeat;
-  repeat.addEventListener('change', () => { editing.repeat = repeat.value; });
+  repeat.addEventListener('change', () => {
+    editing.repeat = repeat.value;
+    render(`${task.id}:repeat`); // 毎週なら曜日を選ぶ欄を出す
+  });
 
   const project = el('select', { class: 'chip project-select', 'data-key': `${task.id}:project`, 'aria-label': 'プロジェクト' });
   fillProjects(project, editing.project);
@@ -437,7 +451,12 @@ function editRow(task) {
 
   const form = el('form', { class: 'edit' },
     name,
-    el('div', { class: 'options' }, due, repeat, project, star),
+    el('div', { class: 'options' }, due, repeat,
+      ...(editing.repeat === 'weekly' ? [weekdayPicker(task.id, editing.weekdays, editing.due, (days, key) => {
+        editing.weekdays = days;
+        render(key);
+      })] : []),
+      project, star),
     el('div', { class: 'actions' },
       button('削除', 'text danger', `${task.id}:delete`, deleteEditing),
       button('キャンセル', 'text', `${task.id}:cancel`, () => closeEdit(false)),
@@ -764,6 +783,12 @@ function render(focus = document.activeElement?.dataset.key) {
   for (const node of document.querySelectorAll('[data-quick]')) {
     node.setAttribute('aria-pressed', chosenDue() === quickDate(node.dataset.quick));
   }
+  const weekly = $('#new-repeat').value === 'weekly';
+  $('#new-weekdays').hidden = !weekly;
+  $('#new-weekdays').replaceChildren(...(weekly ? [weekdayPicker('new', newWeekdays, chosenDue(), (days, key) => {
+    newWeekdays = days;
+    render(key);
+  })] : []));
   $('#new-title').placeholder = wide.matches ? '新しいタスク（N キー）' : '新しいタスク';
   const views = { inbox: inboxView, today: todayView, future: futureView, projects: projectsView, review: reviewView };
   // 読み込みが終わるまでは一覧を出さない（空と見間違えないように）
@@ -826,6 +851,7 @@ $('#side-toggle').addEventListener('click', () => {
 try { setSide(localStorage.getItem(SIDE_KEY) === '1'); } catch {}
 
 watchProject($('#new-project'), () => {});
+$('#new-repeat').addEventListener('change', () => render('new-repeat'));
 
 $('#new-due').addEventListener('click', () => {
   openCalendar(chosenDue(), (date) => {
@@ -838,6 +864,7 @@ function addTask(due) {
   const task = createTask($('#new-title').value, {
     due,
     repeat: $('#new-repeat').value,
+    weekdays: newWeekdays,
     project: $('#new-project').dataset.value ?? '',
     important: newStar.getAttribute('aria-pressed') === 'true',
   });
@@ -847,6 +874,7 @@ function addTask(due) {
   fillProjects($('#new-project'), '');
   newStar.setAttribute('aria-pressed', 'false');
   newDue = null;
+  newWeekdays = [];
   // いま見ているタブに出ないときは、どこに入ったかを知らせる
   const today = localDate();
   const goesTo = !task.due ? 'inbox' : task.due > today ? 'future' : 'today';

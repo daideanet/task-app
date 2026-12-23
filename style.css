@@ -50,6 +50,10 @@ fieldset { border: 0; min-width: 0; }
 .chip[aria-pressed="true"] { color: var(--red-text); font-weight: 600; }
 select.chip { min-height: 44px; border: 0; font: inherit; appearance: none; -webkit-appearance: none; cursor: pointer; }
 .quick { min-width: 64px; }
+#new-weekdays { flex-basis: 100%; }
+.weekdays { display: flex; flex-wrap: wrap; gap: 6px; flex-basis: 100%; }
+.day-of-week { padding: 0; }
+.day-of-week[aria-pressed="true"] { background: var(--red); color: #fff; }
 .primary { background: var(--red); color: #fff; font-weight: 600; border-radius: 22px; padding: 0 22px; margin-left: auto; }
 
 .segmented {

@@ -23,11 +23,33 @@ function addDays(day, n) {
 
 const REPEATS = { '': '繰り返しなし', daily: '毎日', weekly: '毎週', monthly: '毎月' };
 
+const weekdayOf = (day) => toDate(day).getDay();
+
+// 曜日の指定（0=日〜6=土）を、重複なしの昇順にそろえる
+const cleanWeekdays = (days) => (Array.isArray(days)
+  ? [...new Set(days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort((a, b) => a - b)
+  : []);
+
+// 指定の曜日のどれかに当たるまで、day から進める（day 自身も含む）
+function onWeekdays(day, weekdays) {
+  let next = day;
+  while (!weekdays.includes(weekdayOf(next))) next = addDays(next, 1);
+  return next;
+}
+
+// 一覧に出す繰り返しの説明。毎週は曜日も添える（指定がない古いタスクは期限の曜日）
+function repeatLabel(task) {
+  if (task.repeat !== 'weekly') return REPEATS[task.repeat] ?? '';
+  const days = task.repeatWeekdays?.length ? task.repeatWeekdays : task.due ? [weekdayOf(task.due)] : [];
+  return `毎週${days.map((d) => WEEKDAYS[d]).join('・')}`;
+}
+
 // 次の回の日付。今日より後になるまで進める。毎月は repeatDay の日（ない月は月末）
-function nextDue(due, repeat, repeatDay, today) {
+// 毎週は repeatWeekdays の曜日の次の日。指定がなければ 7 日後
+function nextDue(due, repeat, repeatDay, today, weekdays = []) {
   const step = (day) => {
     if (repeat === 'daily') return addDays(day, 1);
-    if (repeat === 'weekly') return addDays(day, 7);
+    if (repeat === 'weekly') return weekdays.length ? onWeekdays(addDays(day, 1), weekdays) : addDays(day, 7);
     const date = toDate(day);
     const [year, month] = [date.getFullYear(), date.getMonth() + 1];
     const last = new Date(year, month + 1, 0).getDate();
@@ -39,15 +61,23 @@ function nextDue(due, repeat, repeatDay, today) {
 }
 
 // 繰り返しには期限が必要。ないときは今日からにする
-function schedule(due, repeat, now = Date.now()) {
-  const day = repeat && !due ? localDate(new Date(now)) : due;
-  return { due: day, repeat, repeatDay: repeat ? Number(day.slice(8)) : 0 };
+// 毎週で曜日を選んだときは、期限をその曜日のうち最も近い日（期限当日を含む）に合わせる。
+// 曜日を選ばなければ、期限の曜日にする
+function schedule(due, repeat, now = Date.now(), weekdays = []) {
+  let day = repeat && !due ? localDate(new Date(now)) : due;
+  let days = [];
+  if (repeat === 'weekly') {
+    days = cleanWeekdays(weekdays);
+    if (days.length) day = onWeekdays(day, days);
+    else days = [weekdayOf(day)];
+  }
+  return { due: day, repeat, repeatDay: repeat ? Number(day.slice(8)) : 0, repeatWeekdays: days };
 }
 
 // プロジェクト名は前後の空白を除き、長すぎる分は切る
 const projectName = (name) => (typeof name === 'string' ? name.trim().slice(0, 40) : '');
 
-function createTask(title, { due = '', important = false, repeat = '', project = '', now = Date.now(), id } = {}) {
+function createTask(title, { due = '', important = false, repeat = '', weekdays = [], project = '', now = Date.now(), id } = {}) {
   const name = title.trim();
   if (!name) return null;
   return {
@@ -56,7 +86,7 @@ function createTask(title, { due = '', important = false, repeat = '', project =
     done: false,
     important,
     project: projectName(project),
-    ...schedule(due, repeat, now),
+    ...schedule(due, repeat, now, weekdays),
     createdAt: now,
     doneAt: null,
     order: -now, // 小さいほど上。新しいタスクは一番上
@@ -65,7 +95,7 @@ function createTask(title, { due = '', important = false, repeat = '', project =
 
 // 次の回の id は日付から決める。2台で完了しても、付け直しても、1件にまとまる
 function following(task, today) {
-  const due = nextDue(task.due || today, task.repeat, task.repeatDay, today);
+  const due = nextDue(task.due || today, task.repeat, task.repeatDay, today, task.repeatWeekdays ?? []);
   return { ...task, id: `${task.id.split('@')[0]}@${due}`, due, done: false, doneAt: null };
 }
 
@@ -100,11 +130,14 @@ function completeYesterday(tasks, id, today = localDate()) {
   return toggleDone(tasks, id, toDate(today).getTime() - 1000);
 }
 
-function updateTask(tasks, id, { title, due, important, repeat = '', project }) {
+function updateTask(tasks, id, { title, due, important, repeat = '', weekdays, project }) {
   return tasks.map((t) => {
     if (t.id !== id) return t;
-    // 日付も繰り返しも変えていなければ、毎月の「元の日」はそのままにする
-    const timing = due === t.due && repeat === t.repeat ? {} : schedule(due, repeat);
+    // 日付も繰り返しも曜日も変えていなければ、毎月の「元の日」はそのままにする
+    const days = weekdays === undefined ? t.repeatWeekdays ?? [] : weekdays;
+    const same = due === t.due && repeat === t.repeat
+      && String(cleanWeekdays(days)) === String(cleanWeekdays(t.repeatWeekdays));
+    const timing = same ? {} : schedule(due, repeat, Date.now(), days);
     const named = project === undefined ? {} : { project: projectName(project) };
     return { ...t, title: title.trim() || t.title, important, ...named, ...timing };
   });
@@ -281,6 +314,7 @@ function normalize(t) {
     due: /^\d{4}-\d{2}-\d{2}$/.test(t.due) ? t.due : '',
     repeat: Object.hasOwn(REPEATS, t.repeat) ? t.repeat : '',
     repeatDay: Number.isInteger(t.repeatDay) ? t.repeatDay : 0,
+    repeatWeekdays: t.repeat === 'weekly' ? cleanWeekdays(t.repeatWeekdays) : [],
     createdAt,
     doneAt: t.done === true && Number.isFinite(t.doneAt) ? t.doneAt : null,
     order: Number.isFinite(t.order) ? t.order : -createdAt,
@@ -299,7 +333,7 @@ function parseTasks(raw) {
 
 if (typeof module !== 'undefined') {
   module.exports = {
-    localDate, addDays, createTask, toggleDone, carriedOver, completeYesterday, updateTask, removeTask, nextDue, REPEATS, restoreTask, reorder, moveTask, nextDue, REPEATS,
+    localDate, addDays, createTask, toggleDone, carriedOver, completeYesterday, updateTask, removeTask, nextDue, REPEATS, repeatLabel, restoreTask, reorder, moveTask,
     projectNames, projectSummary, renameProject,
     todayTasks, inboxTasks, futureGroups, weekDays, completedTasks, stats, monthGrid, dayLabel, dueLabel,
     parseTasks,
